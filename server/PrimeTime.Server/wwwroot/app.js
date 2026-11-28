@@ -104,13 +104,15 @@ async function route() {
   const sub = location.hash.startsWith("#/settings/scheduled-tasks") ? "tasks"
     : location.hash.startsWith("#/settings/account") ? "account"
     : location.hash.startsWith("#/settings/devices") ? "devices"
-    : location.hash.startsWith("#/settings/streams") ? "streams" : "library";
+    : location.hash.startsWith("#/settings/streams") ? "streams"
+    : location.hash.startsWith("#/settings/channels") ? "channels" : "library";
   setActiveLinks(".subnav a", "sub", sub);
   $("#settings-library").hidden = sub !== "library";
   $("#settings-tasks").hidden = sub !== "tasks";
   $("#settings-account").hidden = sub !== "account";
   $("#settings-devices").hidden = sub !== "devices";
   $("#settings-streams").hidden = sub !== "streams";
+  $("#settings-channels").hidden = sub !== "channels";
 
   if (sub === "tasks") {
     taskCards.clear();
@@ -122,6 +124,8 @@ async function route() {
     await loadDevices();
   } else if (sub === "streams") {
     await loadStreams();
+  } else if (sub === "channels") {
+    await loadNumbering();
   } else {
     $("#password-form").reset();
     setMessage($("#password-form"), null);
@@ -259,6 +263,121 @@ async function decideLink(action, done) {
 
 $("#link-approve").addEventListener("click", () => decideLink("approve", "Device linked. You can go back to it now."));
 $("#link-deny").addEventListener("click", () => decideLink("deny", "Cancelled. The device wasn't linked."));
+
+// ---- Channel numbers -----------------------------------------------------------
+
+const numberingForm = $("#numbering-form");
+
+async function loadNumbering() {
+  setMessage(numberingForm, null);
+  let data;
+  try {
+    data = await api("GET", "/api/channels/numbering");
+  } catch (err) {
+    setMessage(numberingForm, "error", err.message);
+    return;
+  }
+
+  numberingForm.elements.builtFrom.value = data.builtFrom;
+  numberingForm.elements.suggestedFrom.value = data.suggestedFrom;
+  $("#numbering-none").hidden = data.channels.length > 0;
+  $("#numbering-guessed").hidden = !data.channels.some((c) => c.guessed);
+  $("#numbering-save").disabled = data.channels.length === 0;
+  $("#numbering-auto").disabled = data.channels.length === 0;
+  $("#numbering-list").replaceChildren(...data.channels.map(numberingRow));
+}
+
+function numberingRow(channel) {
+  const row = element("li", "numbering-row");
+  row.dataset.id = channel.id;
+
+  const number = document.createElement("input");
+  number.type = "number";
+  number.min = 1;
+  number.max = 9999;
+  number.required = true;
+  number.value = channel.number;
+  number.className = "numbering-number";
+  number.setAttribute("aria-label", `Number for ${channel.name}`);
+
+  const name = element("span", "numbering-name");
+  const dot = element("span", "numbering-dot");
+  if (channel.color) dot.style.background = channel.color;
+  name.append(dot, channel.name);
+
+  const kind = document.createElement("select");
+  kind.className = "numbering-kind";
+  kind.setAttribute("aria-label", `Where ${channel.name} came from`);
+  kind.append(new Option("Built by you", "built"), new Option("Suggested", "suggested"));
+  kind.value = channel.suggested ? "suggested" : "built";
+
+  row.append(number, name, kind);
+  if (channel.guessed) {
+    const tag = element("span", "tag", "guessed");
+    tag.title = "Made before PrimeTime kept track of suggestions";
+    name.append(tag);
+    kind.addEventListener("change", () => tag.remove(), { once: true });
+  }
+  return row;
+}
+
+function numberingRows() {
+  return [...document.querySelectorAll("#numbering-list .numbering-row")].map((row) => ({
+    row,
+    id: Number(row.dataset.id),
+    input: $(".numbering-number", row),
+    suggested: $(".numbering-kind", row).value === "suggested",
+  }));
+}
+
+// Numbers each group in its current order: yours from one start, suggested from the other.
+$("#numbering-auto").addEventListener("click", () => {
+  setMessage(numberingForm, null);
+  const builtFrom = Number(numberingForm.elements.builtFrom.value);
+  const suggestedFrom = Number(numberingForm.elements.suggestedFrom.value);
+  if (![builtFrom, suggestedFrom].every((n) => Number.isInteger(n) && n >= 1 && n <= 9999)) {
+    setMessage(numberingForm, "error", "Start numbers go from 1 to 9999.");
+    return;
+  }
+
+  const rows = numberingRows();
+  const byNumber = (a, b) => Number(a.input.value) - Number(b.input.value);
+  const built = rows.filter((r) => !r.suggested).sort(byNumber);
+  const suggested = rows.filter((r) => r.suggested).sort(byNumber);
+  built.forEach((r, i) => (r.input.value = builtFrom + i));
+  suggested.forEach((r, i) => (r.input.value = suggestedFrom + i));
+
+  const list = $("#numbering-list");
+  list.append(...rows.sort(byNumber).map((r) => r.row));
+  setMessage(numberingForm, "success", "Numbered. Choose Save numbers to keep them.");
+});
+
+$("#numbering-reset").addEventListener("click", loadNumbering);
+
+numberingForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setMessage(numberingForm, null);
+  const rows = numberingRows();
+  const bad = rows.find((r) => !Number.isInteger(Number(r.input.value)) || r.input.value === "" ||
+    Number(r.input.value) < 1 || Number(r.input.value) > 9999);
+  if (bad) {
+    bad.input.focus();
+    setMessage(numberingForm, "error", "Channel numbers go from 1 to 9999.");
+    return;
+  }
+
+  await busy([$("#numbering-save"), $("#numbering-auto")], async () => {
+    try {
+      await api("PUT", "/api/channels/numbering", {
+        channels: rows.map((r) => ({ id: r.id, number: Number(r.input.value), suggested: r.suggested })),
+      });
+      await loadNumbering();
+      setMessage(numberingForm, "success", "Channel numbers saved.");
+    } catch (err) {
+      setMessage(numberingForm, "error", err.message);
+    }
+  });
+});
 
 // ---- Streams -------------------------------------------------------------------
 
@@ -1355,7 +1474,7 @@ async function loadSuggestions() {
         showSuggestionsError(null);
         add.disabled = true;
         try {
-          await api("POST", "/api/channels", { name: suggestion.name, ...suggestion.definition });
+          await api("POST", "/api/channels", { name: suggestion.name, ...suggestion.definition, suggested: true });
           add.textContent = "Added";
         } catch (err) {
           add.disabled = false;

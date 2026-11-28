@@ -41,7 +41,7 @@ public sealed class ChannelStore(Database database)
                 SELECT id, number, name, content_type, mode, year_from, year_before, genres, studios, air_order,
                        (SELECT updated_at FROM channel_logos l WHERE l.channel_id = channels.id),
                        color, color_custom, ratings, min_score, min_minutes, max_minutes,
-                       added_within_days, keywords, people, similar_count
+                       added_within_days, keywords, people, similar_count, suggested
                 FROM channels ORDER BY number;
                 """;
             using var reader = command.ExecuteReader();
@@ -69,7 +69,10 @@ public sealed class ChannelStore(Database database)
                 },
                     reader.IsDBNull(10) ? null : reader.GetInt64(10),
                     reader.IsDBNull(11) ? null : reader.GetString(11),
-                    reader.GetInt64(12) == 1));
+                    reader.GetInt64(12) == 1)
+                {
+                    Suggested = reader.IsDBNull(21) ? null : reader.GetInt64(21) == 1,
+                });
             }
         }
 
@@ -78,12 +81,66 @@ public sealed class ChannelStore(Database database)
 
     public Channel? Get(long id) => List().FirstOrDefault(c => c.Id == id);
 
-    public int NextNumber()
+    /// <summary>Channels you build yourself are numbered from here.</summary>
+    public const int BuiltFrom = 1;
+
+    /// <summary>Channels added from suggestions are numbered from here, below the ones you build.</summary>
+    public const int SuggestedFrom = 1000;
+
+    public const int HighestNumber = 9999;
+
+    /// <summary>
+    /// The number after the highest channel in [from, to], or the first gap in that range once its
+    /// top is taken. Null when every number in the range is in use.
+    /// </summary>
+    public int? NextNumber(int from, int to)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT COALESCE(MAX(number), 0) + 1 FROM channels;";
-        return Convert.ToInt32(command.ExecuteScalar());
+        command.CommandText = """
+            SELECT COALESCE(MAX(number) + 1, $from) FROM channels WHERE number BETWEEN $from AND $to;
+            """;
+        command.Parameters.AddWithValue("$from", from);
+        command.Parameters.AddWithValue("$to", to);
+        var next = Convert.ToInt32(command.ExecuteScalar());
+        if (next <= to)
+        {
+            return next;
+        }
+
+        command.CommandText = """
+            SELECT MIN(candidate) FROM (
+                SELECT $from AS candidate
+                UNION ALL
+                SELECT number + 1 FROM channels WHERE number BETWEEN $from AND $to - 1)
+            WHERE candidate NOT IN (SELECT number FROM channels);
+            """;
+        return command.ExecuteScalar() is long gap ? (int)gap : null;
+    }
+
+    /// <summary>
+    /// Gives channels new numbers, and records which came from suggestions, in one go. Numbers are
+    /// cleared first so channels can swap without tripping the unique constraint.
+    /// </summary>
+    public void Renumber(IReadOnlyList<(long Id, int Number, bool Suggested)> changes)
+    {
+        using var connection = database.Open();
+        using var tx = connection.BeginTransaction();
+        foreach (var pass in new[] { "-id", "$number" })
+        {
+            foreach (var (id, number, suggested) in changes)
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = tx;
+                command.CommandText = $"UPDATE channels SET number = {pass}, suggested = $suggested WHERE id = $id;";
+                command.Parameters.AddWithValue("$id", id);
+                command.Parameters.AddWithValue("$number", number);
+                command.Parameters.AddWithValue("$suggested", suggested ? 1 : 0);
+                command.ExecuteNonQuery();
+            }
+        }
+
+        tx.Commit();
     }
 
     public bool NumberTaken(int number, long? exceptId)
@@ -96,7 +153,8 @@ public sealed class ChannelStore(Database database)
         return Convert.ToInt64(command.ExecuteScalar()) == 1;
     }
 
-    public long Save(long? id, int number, string name, ChannelDefinition definition, string color, bool colorCustom)
+    public long Save(
+        long? id, int number, string name, ChannelDefinition definition, string color, bool colorCustom, bool suggested = false)
     {
         var now = DateTimeOffset.UtcNow.ToString("O");
         using var connection = database.Open();
@@ -111,10 +169,10 @@ public sealed class ChannelStore(Database database)
                   INSERT INTO channels
                       (number, name, content_type, mode, year_from, year_before, genres, studios, air_order,
                        color, color_custom, ratings, min_score, min_minutes, max_minutes, added_within_days,
-                       keywords, people, similar_count, created_at, updated_at)
+                       keywords, people, similar_count, suggested, created_at, updated_at)
                   VALUES ($number, $name, $type, $mode, $from, $before, $genres, $studios, $airOrder,
                           $color, $colorCustom, $ratings, $minScore, $minMinutes, $maxMinutes, $addedWithin,
-                          $keywords, $people, $similarCount, $now, $now)
+                          $keywords, $people, $similarCount, $suggested, $now, $now)
                   RETURNING id;
                   """
                 : """
@@ -129,6 +187,7 @@ public sealed class ChannelStore(Database database)
                   """;
             command.Parameters.AddWithValue("$id", id ?? 0);
             command.Parameters.AddWithValue("$number", number);
+            command.Parameters.AddWithValue("$suggested", suggested ? 1 : 0);
             command.Parameters.AddWithValue("$name", name);
             command.Parameters.AddWithValue("$type", definition.ContentType);
             command.Parameters.AddWithValue("$mode", definition.Mode);

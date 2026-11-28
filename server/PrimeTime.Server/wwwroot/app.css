@@ -439,6 +439,22 @@ input[type="color"].color-input { width: 56px; height: 36px; padding: 2px; }
 
 /* Settings -> Streams */
 #settings-streams .card + .card { margin-top: 16px; }
+.numbering-auto { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.numbering-auto label.short { flex: 0 1 170px; }
+.numbering-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.numbering-row {
+  display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 8px 0; border-bottom: 1px solid var(--border);
+}
+.numbering-row:last-child { border-bottom: 0; }
+.numbering-number { width: 100%; }
+.numbering-name { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.numbering-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+@media (max-width: 560px) {
+  .numbering-row { grid-template-columns: 76px minmax(0, 1fr); }
+  .numbering-kind { grid-column: 2; justify-self: start; }
+}
+
 .stream-list, .stream-history { list-style: none; margin: 8px 0 0; padding: 0; }
 .stream {
   display: grid;

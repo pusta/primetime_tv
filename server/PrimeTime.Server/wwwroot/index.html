@@ -319,6 +319,7 @@
       <div class="settings">
         <nav class="subnav" aria-label="Settings">
           <a href="#/settings/library" data-sub="library">Library</a>
+          <a href="#/settings/channels" data-sub="channels">Channels</a>
           <a href="#/settings/scheduled-tasks" data-sub="tasks">Scheduled Tasks</a>
           <a href="#/settings/streams" data-sub="streams">Streams</a>
           <a href="#/settings/devices" data-sub="devices">Devices</a>
@@ -421,6 +422,29 @@
         </div>
       </div>
             </div>
+          </div>
+          <div id="settings-channels" hidden>
+            <h2 class="section-title">Channels</h2>
+            <form class="card" id="numbering-form" novalidate>
+              <h2>Channel numbers</h2>
+              <p class="hint">Channels you build are numbered from 1 and channels added from suggestions from 1000,
+                so yours stay at the top of the guide. Change any number here, or number them all at once.</p>
+              <div class="numbering-auto">
+                <label class="short">Your channels from <input type="number" name="builtFrom" min="1" max="9999" value="1"></label>
+                <label class="short">Suggested from <input type="number" name="suggestedFrom" min="1" max="9999" value="1000"></label>
+                <button type="button" class="secondary" id="numbering-auto">Number automatically</button>
+              </div>
+              <p class="hint" id="numbering-guessed" hidden>Channels marked “guessed” were made before PrimeTime kept
+                track of suggestions. Check they're right before numbering automatically.</p>
+              <ol class="numbering-list" id="numbering-list"></ol>
+              <p class="muted" id="numbering-none" hidden>No channels yet. <a href="#/guide/add">Add one</a>.</p>
+              <p class="error" role="alert" hidden></p>
+              <p class="success" role="status" hidden></p>
+              <div class="actions">
+                <button type="submit" id="numbering-save">Save numbers</button>
+                <button type="button" class="secondary" id="numbering-reset">Undo changes</button>
+              </div>
+            </form>
           </div>
           <div id="settings-devices" hidden>
             <h2 class="section-title">Devices</h2>

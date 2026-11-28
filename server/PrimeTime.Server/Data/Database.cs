@@ -285,6 +285,12 @@ public sealed class Database
             bytes_sent     INTEGER NOT NULL DEFAULT 0
         );
         """,
+
+        // 13: Whether a channel was added from a suggestion, so those can be numbered from 1000.
+        // Null for channels made before this was recorded.
+        """
+        ALTER TABLE channels ADD COLUMN suggested INTEGER;
+        """,
     ];
 
     public Database(PrimeTimeOptions options, ILogger<Database> logger)
