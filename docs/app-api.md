@@ -59,8 +59,14 @@ App tokens can only watch. They can't reach the admin API, and web sign-in cooki
 | `GET /channels`                    | Channels: `id`, `number`, `name`, `color`           |
 | `GET /guide?from=&to=`             | Programs per channel, for up to 48 hours            |
 | `GET /channels/{id}/programs/{start}` | One guide program's details; see below          |
+| `GET /images/{itemId}`             | A movie's or show's poster; see below               |
 | `POST /channels/{id}/play`         | Tune in; see below                                  |
 | `GET /play/{playId}/info`          | Description, cast and other details                 |
+
+Each guide program has `type`, `title`, `subtitle`, `start` and `end`, plus `season`, `episode`,
+`episodeTitle` and `officialRating` from the server's index, so a guide can show them without asking
+for each program's details. For an episode, `title` is the show and the rating is the show's. Movies
+have no `season`, `episode` or `episodeTitle`, and anything the index doesn't know is `null`.
 
 `color` is a hex string such as `#3d9be9`. Channels don't have logos; earlier servers sent a
 `logoUrl`, which is no longer included.
@@ -85,7 +91,8 @@ whichever program has focus:
   "officialRating": "TV-Y7",
   "communityRating": 7.4,
   "overview": "On their way to the Battle Pike, Ash and his friends…",
-  "genres": ["Adventure", "Animation"]
+  "genres": ["Adventure", "Animation"],
+  "imageUrl": "/api/app/v1/images/5f2c…"
 }
 ```
 
@@ -94,6 +101,11 @@ rating and genres are the show's. An episode with no overview of its own gets th
 no `season`, `episode` or `episodeTitle`. Anything the index doesn't know is `null`, and `genres` is
 empty. `404 not_found` means nothing on that channel starts at that time, often because the schedule
 moved on; ask the guide again.
+
+`imageUrl` is the poster to show with the program: the movie's own, or for an episode, its show's.
+It's relative to the server and needs the device token, like any other route. `GET /images/{itemId}`
+relays the image from Jellyfin, at most 720 pixels tall, and may be cached for a day. It's `404` for
+an item the index doesn't have or one with no poster, and `502` when Jellyfin can't be reached.
 
 ## Playing a channel
 

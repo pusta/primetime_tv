@@ -18,6 +18,10 @@ public sealed record ProgramDetails(
     string? Overview,
     IReadOnlyList<string> Genres);
 
+/// <summary>What each guide program shows under its title, from the local index.</summary>
+/// <param name="EpisodeTitle">For an episode, its own title. Null for a movie.</param>
+public sealed record GuideFacts(string? EpisodeTitle, string? OfficialRating);
+
 /// <summary>
 /// The local index of movies, shows and episodes. Each row remembers the task run that
 /// first and last saw it, which is how a scan counts additions and finds removals.
@@ -61,6 +65,56 @@ public sealed class MediaIndexStore(Database database)
             reader.IsDBNull(3) ? null : reader.GetDouble(3),
             reader.IsDBNull(4) || string.IsNullOrWhiteSpace(reader.GetString(4)) ? null : reader.GetString(4),
             JsonSerializer.Deserialize<List<string>>(reader.GetString(5)) ?? []);
+    }
+
+    /// <summary>
+    /// The episode title and rating for many scheduled items at once, keyed by item ID, for the guide.
+    /// Episodes take the show's rating. Items the index no longer has are left out.
+    /// </summary>
+    public IReadOnlyDictionary<string, GuideFacts> GuideFactsFor(IEnumerable<string> itemIds)
+    {
+        var ids = itemIds.Distinct().ToList();
+        var facts = new Dictionary<string, GuideFacts>();
+        if (ids.Count == 0)
+        {
+            return facts;
+        }
+
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT e.id, e.title, s.official_rating
+            FROM episodes e JOIN shows s ON s.id = e.show_id
+            WHERE e.id IN (SELECT value FROM json_each($ids))
+            UNION ALL
+            SELECT id, NULL, official_rating
+            FROM movies
+            WHERE id IN (SELECT value FROM json_each($ids));
+            """;
+        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            facts[reader.GetString(0)] = new GuideFacts(
+                reader.IsDBNull(1) ? null : reader.GetString(1),
+                reader.IsDBNull(2) || string.IsNullOrWhiteSpace(reader.GetString(2)) ? null : reader.GetString(2));
+        }
+
+        return facts;
+    }
+
+    /// <summary>Whether the index has this movie or show, so its cover image may be shown to apps.</summary>
+    public bool HasMovieOrShow(string itemId)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT EXISTS (SELECT 1 FROM movies WHERE id = $id)
+                OR EXISTS (SELECT 1 FROM shows WHERE id = $id);
+            """;
+        command.Parameters.AddWithValue("$id", itemId);
+        return Convert.ToInt64(command.ExecuteScalar()) == 1;
     }
 
     public void UpsertMovies(string libraryId, long runId, IReadOnlyList<JellyfinMediaItem> items)
