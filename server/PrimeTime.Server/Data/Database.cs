@@ -291,6 +291,11 @@ public sealed class Database
         """
         ALTER TABLE channels ADD COLUMN suggested INTEGER;
         """,
+
+        // 14: Channel logos are gone; the apps don't show them any more.
+        """
+        DROP TABLE channel_logos;
+        """,
     ];
 
     public Database(PrimeTimeOptions options, ILogger<Database> logger)

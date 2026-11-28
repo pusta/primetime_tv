@@ -38,7 +38,7 @@ public static partial class PlaybackEndpoints
                     url = $"/api/play/{start.Session.Id}/master.m3u8",
                     now = start.Now,
                     offsetSeconds = start.Now - start.Program.StartTs,
-                    channel = new { channel.Id, channel.Number, channel.Name, channel.LogoUrl },
+                    channel = new { channel.Id, channel.Number, channel.Name },
                     program = new
                     {
                         title = start.Program.Title,

@@ -38,7 +38,6 @@ public static partial class ChannelEndpoints
     private const int MaxListEntries = 25;
     private const int MaxEntryLength = 100;
     private const int MaxSeeds = 50;
-    private const int MaxLogoBytes = 2 * 1024 * 1024;
 
     public static void MapChannelEndpoints(this WebApplication app)
     {
@@ -105,7 +104,6 @@ public static partial class ChannelEndpoints
                     c.Number,
                     c.Name,
                     c.Color,
-                    c.LogoUrl,
                     suggested = c.Suggested ?? looksSuggested!(c),
                     guessed = c.Suggested is null,
                 }),
@@ -145,98 +143,6 @@ public static partial class ChannelEndpoints
 
         channels.MapDelete("/{id:long}", (long id, ChannelStore store) =>
             store.Delete(id) ? Results.NoContent() : NotFound());
-
-        channels.MapGet("/{id:long}/logo", (long id, HttpResponse response, ChannelLogoStore logos) =>
-        {
-            if (logos.Get(id) is not { } logo)
-            {
-                return NotFound();
-            }
-
-            // The URL changes with the image, so a cached copy never goes stale.
-            response.Headers.CacheControl = "private, max-age=31536000, immutable";
-            return Results.File(logo.Data, logo.ContentType);
-        });
-
-        // The body is the image itself. Its type comes from its contents, not what the client claims.
-        channels.MapPut("/{id:long}/logo", async (
-            long id, HttpRequest request, ChannelStore store, ChannelLogoStore logos, CancellationToken ct) =>
-        {
-            if (store.Get(id) is null)
-            {
-                return NotFound();
-            }
-
-            if (await ReadLogoAsync(request, ct) is not { } data)
-            {
-                return Results.BadRequest(new { error = "Logos can be up to 2 MB." });
-            }
-
-            if (DetectImageType(data) is not { } contentType)
-            {
-                return Results.BadRequest(new { error = "Logos need to be a PNG, JPEG, WebP or GIF image." });
-            }
-
-            logos.Save(id, new ChannelLogo(contentType, data));
-            return Results.Ok(new { logoUrl = store.Get(id)!.LogoUrl });
-        });
-
-        channels.MapDelete("/{id:long}/logo", (long id, ChannelStore store, ChannelLogoStore logos) =>
-        {
-            if (store.Get(id) is null)
-            {
-                return NotFound();
-            }
-
-            logos.Delete(id);
-            return Results.NoContent();
-        });
-    }
-
-    /// <summary>Returns the request body, or null if it's over the size limit.</summary>
-    private static async Task<byte[]?> ReadLogoAsync(HttpRequest request, CancellationToken ct)
-    {
-        if (request.ContentLength > MaxLogoBytes)
-        {
-            return null;
-        }
-
-        var buffer = new byte[MaxLogoBytes + 1];
-        var length = 0;
-        int read;
-        while (length < buffer.Length &&
-               (read = await request.Body.ReadAsync(buffer.AsMemory(length), ct)) > 0)
-        {
-            length += read;
-        }
-
-        return length > MaxLogoBytes ? null : buffer[..length];
-    }
-
-    /// <summary>
-    /// Recognises the image formats allowed for logos. SVG is left out on purpose,
-    /// because an SVG can carry scripts.
-    /// </summary>
-    private static string? DetectImageType(ReadOnlySpan<byte> data)
-    {
-        if (data.StartsWith<byte>([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
-        {
-            return "image/png";
-        }
-
-        if (data.StartsWith<byte>([0xFF, 0xD8, 0xFF]))
-        {
-            return "image/jpeg";
-        }
-
-        if (data.StartsWith("GIF87a"u8) || data.StartsWith("GIF89a"u8))
-        {
-            return "image/gif";
-        }
-
-        return data.Length >= 12 && data.StartsWith("RIFF"u8) && data[8..12].SequenceEqual("WEBP"u8)
-            ? "image/webp"
-            : null;
     }
 
     private static IResult Renumber(NumberingRequest body, ChannelStore store)
@@ -469,7 +375,6 @@ public static partial class ChannelEndpoints
         channel.Definition.Keywords,
         channel.Definition.People,
         channel.Definition.SimilarCount,
-        channel.LogoUrl,
         channel.Color,
         channel.ColorCustom,
     };

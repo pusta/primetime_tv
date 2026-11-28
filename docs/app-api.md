@@ -56,15 +56,14 @@ App tokens can only watch. They can't reach the admin API, and web sign-in cooki
 | ---------------------------------- | --------------------------------------------------- |
 | `GET /me`                          | `deviceId` and `deviceName`; a quick token check    |
 | `POST /signout`                    | Revokes this device's token                         |
-| `GET /channels`                    | Channels: `id`, `number`, `name`, `color`, `logoUrl` |
-| `GET /channels/{id}/logo?v=`       | The logo image. The URL changes when the logo does  |
+| `GET /channels`                    | Channels: `id`, `number`, `name`, `color`           |
 | `GET /guide?from=&to=`             | Programs per channel, for up to 48 hours            |
 | `GET /channels/{id}/programs/{start}` | One guide program's details; see below          |
 | `POST /channels/{id}/play`         | Tune in; see below                                  |
 | `GET /play/{playId}/info`          | Description, cast and other details                 |
 
-`logoUrl` is `null` for a channel with no logo, and needs the token, so fetch it with `URLSession`.
-`color` is a hex string such as `#3d9be9`.
+`color` is a hex string such as `#3d9be9`. Channels don't have logos; earlier servers sent a
+`logoUrl`, which is no longer included.
 
 ## Program details
 
@@ -127,7 +126,7 @@ Add `"audioStreamIndex"` to choose the audio for a `native` stream, which carrie
   ],
   "now": 1794171000,
   "offsetSeconds": 1560,
-  "channel": { "id": 1, "number": 1, "name": "Movies", "color": "#3d9be9", "logoUrl": null },
+  "channel": { "id": 1, "number": 1, "name": "Movies", "color": "#3d9be9" },
   "program": { "type": "movie", "title": "...", "subtitle": "1997", "start": 1794169440, "end": 1794174840 }
 }
 ```

@@ -22,12 +22,10 @@ function isVisible(viewId) {
 }
 
 async function api(method, path, body) {
-  const isFile = body instanceof Blob;
   const response = await fetch(path, {
     method,
-    headers: isFile ? { "Content-Type": body.type || "application/octet-stream" }
-      : body ? { "Content-Type": "application/json" } : {},
-    body: isFile ? body : body ? JSON.stringify(body) : undefined,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
     credentials: "same-origin",
   });
   let data = null;
@@ -1105,19 +1103,9 @@ function renderGuide(guide) {
     const number = document.createElement("b");
     number.textContent = channel.number;
     link.append(number);
-    if (channel.logoUrl) {
-      const logo = document.createElement("div");
-      logo.className = "guide-logo";
-      const image = document.createElement("img");
-      image.src = channel.logoUrl;
-      image.alt = channel.name;
-      logo.append(image);
-      link.append(logo);
-    } else {
-      const name = document.createElement("span");
-      name.textContent = channel.name;
-      link.append(name);
-    }
+    const name = document.createElement("span");
+    name.textContent = channel.name;
+    link.append(name);
 
     const track = makeTrack();
     for (const program of channel.programs) {
@@ -1332,16 +1320,7 @@ function setLive(live) {
 }
 
 function renderNowPlaying(start) {
-  const channel = $("#player-channel");
-  channel.replaceChildren();
-  if (start.channel.logoUrl) {
-    const logo = document.createElement("img");
-    logo.src = start.channel.logoUrl;
-    logo.alt = start.channel.name;
-    channel.append(logo);
-  } else {
-    channel.textContent = `${start.channel.number} ${start.channel.name}`;
-  }
+  $("#player-channel").textContent = `${start.channel.number} ${start.channel.name}`;
   $("#player-title").textContent = start.program.title;
   $("#player-detail").textContent = [start.program.subtitle, `${clockLabel(start.program.start)} – ${clockLabel(start.program.end)}`]
     .filter(Boolean).join(" · ");
@@ -1530,46 +1509,7 @@ const TITLES_SHOWN = 200;
 const KEYWORDS_SHOWN = 30;
 const channelForm = $("#channel-form");
 let airOrderChosen = false;
-const MAX_LOGO_BYTES = 2 * 1024 * 1024;
-const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 let automaticColor = null;
-let logoFile = null; // A newly chosen image, not uploaded until the channel is saved.
-let logoRemoved = false;
-let logoObjectUrl = null;
-
-function showLogo(url) {
-  const image = $("#logo-image");
-  image.hidden = !url;
-  if (url) image.src = url; else image.removeAttribute("src");
-  $("#logo-none").hidden = Boolean(url);
-  $("#logo-remove").hidden = !url;
-}
-
-function setLogoPreview(file) {
-  if (logoObjectUrl) URL.revokeObjectURL(logoObjectUrl);
-  logoObjectUrl = file ? URL.createObjectURL(file) : null;
-  showLogo(logoObjectUrl ?? (logoRemoved ? null : editingChannel?.logoUrl ?? null));
-}
-
-$("#logo-choose").addEventListener("click", () => $("#logo-file").click());
-
-$("#logo-file").addEventListener("change", (event) => {
-  const file = event.target.files[0];
-  event.target.value = ""; // So choosing the same file again still fires this.
-  if (!file) return;
-  setMessage(channelForm, null);
-  if (!LOGO_TYPES.includes(file.type)) return setMessage(channelForm, "error", "Logos need to be a PNG, JPEG, WebP or GIF image.");
-  if (file.size > MAX_LOGO_BYTES) return setMessage(channelForm, "error", "Logos can be up to 2 MB.");
-  logoFile = file;
-  logoRemoved = false;
-  setLogoPreview(file);
-});
-
-$("#logo-remove").addEventListener("click", () => {
-  logoFile = null;
-  logoRemoved = true;
-  setLogoPreview(null);
-});
 const catalogs = new Map();
 let editingChannel = null;
 let pickedTitles = new Set();
@@ -1776,8 +1716,6 @@ async function updatePreview() {
 async function openEditor(channelId) {
   channelForm.reset();
   airOrderChosen = false;
-  logoFile = null;
-  logoRemoved = false;
   setMessage(channelForm, null);
   $("#title-search").value = "";
   catalogs.clear(); // The index may have changed since the last visit.
@@ -1787,7 +1725,6 @@ async function openEditor(channelId) {
   $("#editor-title").textContent = editingChannel ? `Edit ${editingChannel.name}` : "Build a channel";
   $("#channel-delete").hidden = !editingChannel;
   channelForm.elements.number.placeholder = "Auto";
-  setLogoPreview(null);
 
   if (editingChannel) {
     const fields = channelForm.elements;
@@ -1864,17 +1801,11 @@ channelForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   setMessage(channelForm, null);
   const path = editingChannel ? `/api/channels/${editingChannel.id}` : "/api/channels";
-  let saved = null;
   try {
-    await busy([$("#channel-save")], async () => {
-      saved = await api(editingChannel ? "PUT" : "POST", path, currentChannelBody());
-      if (logoFile) await api("PUT", `/api/channels/${saved.id}/logo`, logoFile);
-      else if (logoRemoved && saved.logoUrl) await api("DELETE", `/api/channels/${saved.id}/logo`);
-    });
+    await busy([$("#channel-save")], () => api(editingChannel ? "PUT" : "POST", path, currentChannelBody()));
     location.hash = "#/guide";
   } catch (err) {
-    if (saved) editingChannel = saved; // It exists now, so trying again mustn't create another.
-    setMessage(channelForm, "error", saved ? `The channel was saved, but its logo wasn't. ${err.message}` : err.message);
+    setMessage(channelForm, "error", err.message);
   }
 });
 

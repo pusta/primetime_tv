@@ -132,7 +132,7 @@ supported, so back up first.
 
 ### Backing up and restoring
 
-Everything PrimeTime keeps (admin account, Jellyfin connection, channels, schedules, logos and the
+Everything PrimeTime keeps (admin account, Jellyfin connection, channels, schedules and the
 keys that encrypt the Jellyfin credentials) is in the `/data` volume. To back it up from the folder
 with your compose file:
 
@@ -279,9 +279,6 @@ collections changed. Use the pencil next to a channel in the Guide to edit it.
 
 Directors and lead actors are read during the library scan, so run a scan after updating before
 building people channels.
-
-Each channel can have a logo, shown in place of its name in the Guide. Add one in the channel builder: a
-PNG, JPEG, WebP or GIF image up to 2 MB.
 
 Programs in the Guide take their channel's color. Choose one in the channel builder, or leave it on
 Automatic to get a color that suits the channel's genre and stands apart from your other channels.
