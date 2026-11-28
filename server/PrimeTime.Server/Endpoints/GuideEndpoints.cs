@@ -49,5 +49,19 @@ public static class GuideEndpoints
                 }),
             });
         }).RequireAuthorization();
+
+        // One program's description, from the local index, fetched when it's picked in the guide.
+        // Kept out of /api/guide so a two-day window doesn't carry hundreds of synopses.
+        app.MapGet("/api/guide/channels/{id:long}/programs/{start:long}", (
+            long id, long start, ScheduleStore schedule, MediaIndexStore index) =>
+        {
+            if (schedule.At(id, start) is not { } entry)
+            {
+                return Results.NotFound(new { error = "That program is no longer in the guide." });
+            }
+
+            var details = index.Describe(entry.ItemType, entry.ItemId);
+            return Results.Ok(new { overview = details?.Overview });
+        }).RequireAuthorization();
     }
 }

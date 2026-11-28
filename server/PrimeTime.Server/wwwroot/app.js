@@ -969,6 +969,39 @@ function resolvePick(guide) {
   return null;
 }
 
+// Synopses come one program at a time, so browsing the guide stays quick. Keyed by channel and start.
+const programDetails = new Map();
+let overviewFor = null;
+
+async function showOverview(channel, program) {
+  const key = `${channel.id}:${program.start}`;
+  overviewFor = key;
+  const overview = $("#hero-overview");
+  const cached = programDetails.get(key);
+  if (cached !== undefined) {
+    overview.classList.remove("loading");
+    overview.textContent = cached ?? "";
+    overview.hidden = !cached;
+    return;
+  }
+
+  // Keep the old text in place but faded until the new one arrives, so the panel doesn't jump.
+  overview.classList.add("loading");
+  let text = null;
+  try {
+    const details = await api("GET", `/api/guide/channels/${channel.id}/programs/${program.start}`);
+    text = details.overview?.trim() || null;
+  } catch {
+    // A program that has dropped out of the schedule just shows no synopsis.
+  }
+  programDetails.set(key, text);
+  if (programDetails.size > 300) programDetails.delete(programDetails.keys().next().value);
+  if (overviewFor !== key) return; // Another program was picked while this one loaded.
+  overview.classList.remove("loading");
+  overview.textContent = text ?? "";
+  overview.hidden = !text;
+}
+
 function renderHero(pick, now) {
   const hero = $("#guide-hero");
   hero.hidden = !pick;
@@ -995,6 +1028,8 @@ function renderHero(pick, now) {
     durationLabel(program.end - program.start),
     program.rating,
   ].filter(Boolean).join(" · ");
+
+  showOverview(channel, program);
 
   $("#hero-watch").href = `#/watch/${channel.id}`;
   $("#hero-watch-label").textContent = onAir ? "Watch Live" : `Watch ${channel.name} live`;
