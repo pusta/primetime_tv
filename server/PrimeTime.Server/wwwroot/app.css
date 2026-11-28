@@ -234,6 +234,13 @@ a.button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outl
 .hero-title { margin: 0; font-size: clamp(1.6rem, 4vw, 2.4rem); line-height: 1.15; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .hero-subtitle { color: var(--text); font-size: 1.05rem; }
 .hero-meta { color: var(--muted); font-size: 1.05rem; }
+.hero-overview {
+  max-width: 70ch; color: var(--text); opacity: 0.85; line-height: 1.5;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+  transition: opacity 0.15s;
+}
+.hero-overview.loading { opacity: 0.4; }
+@media (max-width: 640px) { .hero-overview { -webkit-line-clamp: 4; line-clamp: 4; } }
 .hero-watch {
   justify-self: start;
   margin-top: 6px;
