@@ -7,7 +7,7 @@ PrimeTime is a self-hosted service that sits next to [Jellyfin](https://jellyfin
 can tune in and see whatever is "on" instead of picking something to watch. Native apps for iPhone,
 iPad and Apple TV come later.
 
-> **Status: early.** PrimeTime runs in Docker, walks you through a one-time setup, connects to a
+> **Status: 1.0.** PrimeTime runs in Docker, walks you through a one-time setup, connects to a
 > Jellyfin server, indexes the movies and shows in the libraries you choose, schedules channels into
 > a TV guide, and plays them in the browser. The native apps are in progress.
 
@@ -108,13 +108,15 @@ If Jellyfin uses a base URL (for example `/jellyfin`), include it.
 
 `PRIMETIME_IMAGE_TAG` in `.env` (or the tag after `:` in the image name) picks what you run:
 
-| Image tag      | What it is                                                     |
-| -------------- | -------------------------------------------------------------- |
-| `latest`       | the newest release (default)                                   |
-| `0.1.0`, `0.1` | a specific release, or the newest patch of a release line      |
-| `edge`         | the newest build of the `main` branch; may be unstable         |
+| Image tag               | What it is                                                     |
+| ----------------------- | -------------------------------------------------------------- |
+| `latest`                | the newest release (default)                                   |
+| `1.0.0`                 | one specific release                                           |
+| `1.0`                   | the newest patch of 1.0 (bug fixes only)                       |
+| `1`                     | the newest 1.x release                                         |
+| `edge`                  | the newest build of the `main` branch; may be unstable         |
 
-Pin a version such as `0.1` if you'd rather update on your own schedule.
+Pin a version such as `1.0` or `1` if you'd rather update on your own schedule.
 
 ### Updating
 

@@ -1,7 +1,7 @@
 # Builds the PrimeTime container image and publishes it to GitHub Container Registry.
 #
 #   push to main      -> ghcr.io/<owner>/<repo>:edge  (+ :sha-<short>)
-#   tag v1.2.3        -> :1.2.3, :1.2, :latest
+#   tag v1.2.3        -> :1.2.3, :1.2, :1, :latest
 #   pull request      -> build only, nothing is published
 #
 # Images are built for linux/amd64 and linux/arm64.
@@ -49,6 +49,7 @@ jobs:
             type=edge,branch=main
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
             type=sha,format=short,enable=${{ github.event_name != 'pull_request' }}
           flavor: |
             latest=auto
