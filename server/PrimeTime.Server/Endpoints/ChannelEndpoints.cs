@@ -23,7 +23,12 @@ public sealed record ChannelRequest(
     int? AddedWithinDays = null,
     List<string>? Keywords = null,
     List<string>? People = null,
-    int? SimilarCount = null);
+    int? SimilarCount = null,
+    bool? Suggested = null);
+
+public sealed record NumberingRequest(List<ChannelNumber>? Channels);
+
+public sealed record ChannelNumber(long Id, int Number, bool Suggested);
 
 public static partial class ChannelEndpoints
 {
@@ -84,6 +89,30 @@ public static partial class ChannelEndpoints
 
         channels.MapGet("/suggestions", (ChannelStore store, CatalogStore catalog) =>
             Results.Ok(ChannelSuggestions.Build(catalog.Load(), store.List())));
+
+        // Settings -> Channels: every channel's number, and whether it came from a suggestion.
+        channels.MapGet("/numbering", (ChannelStore store, CatalogStore catalog) =>
+        {
+            var list = store.List();
+            var looksSuggested = list.Any(c => c.Suggested is null) ? ChannelSuggestions.LooksSuggested(catalog.Load()) : null;
+            return Results.Ok(new
+            {
+                builtFrom = ChannelStore.BuiltFrom,
+                suggestedFrom = ChannelStore.SuggestedFrom,
+                channels = list.Select(c => new
+                {
+                    c.Id,
+                    c.Number,
+                    c.Name,
+                    c.Color,
+                    c.LogoUrl,
+                    suggested = c.Suggested ?? looksSuggested!(c),
+                    guessed = c.Suggested is null,
+                }),
+            });
+        });
+
+        channels.MapPut("/numbering", (NumberingRequest body, ChannelStore store) => Renumber(body, store));
 
         channels.MapGet("/{id:long}", (long id, ChannelStore store) =>
             store.Get(id) is { } channel ? Results.Ok(Describe(channel)) : NotFound());
@@ -210,6 +239,41 @@ public static partial class ChannelEndpoints
             : null;
     }
 
+    private static IResult Renumber(NumberingRequest body, ChannelStore store)
+    {
+        var existing = store.List().ToDictionary(c => c.Id);
+        var changes = body.Channels ?? [];
+        if (changes.Count == 0 || changes.Select(c => c.Id).Distinct().Count() != changes.Count)
+        {
+            return Error("List each channel once.");
+        }
+
+        if (changes.FirstOrDefault(c => !existing.ContainsKey(c.Id)) is { } missing)
+        {
+            return Error($"Channel {missing.Id} no longer exists. Reload the page and try again.");
+        }
+
+        if (changes.FirstOrDefault(c => c.Number is < ChannelStore.BuiltFrom or > ChannelStore.HighestNumber) is { } outOfRange)
+        {
+            return Error($"{existing[outOfRange.Id].Name}: channel numbers go from 1 to 9999.");
+        }
+
+        // Channels left out of the request keep their numbers, so check against those too.
+        var final = existing.Values.ToDictionary(c => c.Id, c => c.Number);
+        foreach (var change in changes)
+        {
+            final[change.Id] = change.Number;
+        }
+
+        if (final.GroupBy(kv => kv.Value).FirstOrDefault(g => g.Count() > 1) is { } clash)
+        {
+            return Error($"Channel {clash.Key} is used more than once: {string.Join(" and ", clash.Select(kv => existing[kv.Key].Name))}.");
+        }
+
+        store.Renumber(changes.Select(c => (c.Id, c.Number, c.Suggested)).ToList());
+        return Results.NoContent();
+    }
+
     private static IResult Save(
         long? id, ChannelRequest body, ChannelStore store, CatalogStore catalog, ChannelColors colors, ScheduleService schedule)
     {
@@ -236,20 +300,32 @@ public static partial class ChannelEndpoints
             return Error("Nothing in your library matches that yet. Widen the rules or choose some titles.");
         }
 
-        var number = body.Number ?? (id is { } existing ? store.Get(existing)!.Number : store.NextNumber());
-        if (number is < 1 or > 9999)
+        // Suggested channels go from 1000 up, leaving the top of the guide for the ones you build.
+        var number = body.Number ?? (id is { } existing
+            ? store.Get(existing)!.Number
+            : body.Suggested == true
+                ? store.NextNumber(ChannelStore.SuggestedFrom, ChannelStore.HighestNumber)
+                : store.NextNumber(ChannelStore.BuiltFrom, ChannelStore.SuggestedFrom - 1)
+                    ?? store.NextNumber(ChannelStore.SuggestedFrom, ChannelStore.HighestNumber));
+        if (number is null)
+        {
+            return Error("Every channel number is taken. Delete a channel to make room.");
+        }
+
+        if (number is < ChannelStore.BuiltFrom or > ChannelStore.HighestNumber)
         {
             return Error("Channel numbers go from 1 to 9999.");
         }
 
-        if (store.NumberTaken(number, id))
+        if (store.NumberTaken(number.Value, id))
         {
             return Error($"Channel {number} already exists. Choose another number.");
         }
 
         var previousOrder = id is { } saved ? store.Get(saved)!.Definition.AirOrder : definition.AirOrder;
         var color = customColor ?? colors.Automatic(definition, snapshot, id);
-        var channelId = store.Save(id, number, name, definition, color, customColor is not null);
+        var channelId = store.Save(
+            id, number.Value, name, definition, color, customColor is not null, suggested: body.Suggested == true);
         schedule.RebuildChannel(channelId, airOrderChanged: previousOrder != definition.AirOrder);
         return Results.Ok(Describe(store.Get(channelId)!));
     }

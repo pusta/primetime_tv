@@ -238,7 +238,14 @@ your collections; genres, decades and combinations like 80s Action; themes from 
 as Superhero Movies; favorite directors and stars; family and kids channels; the best rated; short and
 long watches; recent arrivals; seasonal channels; networks; and single-show marathons. Each one is
 counted against your library with the same rules a channel uses, and ones with too few titles are left
-out. To build your own:
+out.
+
+Channels you add from suggestions are numbered from 1000 up, and channels you build yourself from 1,
+so your own channels sit at the top of the guide. You can give any channel a different number in its
+editor, or renumber them all under *Settings → Channels*: edit the numbers there, or choose **Number
+automatically** to number your channels and the suggested ones from start numbers you pick. Channels
+made before PrimeTime recorded where they came from are marked "guessed": it counts one as suggested
+when its rules match a suggestion. Check those before numbering automatically. To build your own:
 
 - Pick **Movies** or **Shows**.
 - **By category** includes everything matching a year range, genres and studios or networks. "Before

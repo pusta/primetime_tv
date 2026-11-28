@@ -37,6 +37,48 @@ public static class ChannelSuggestions
     public static IReadOnlyList<ChannelSuggestion> Build(CatalogSnapshot catalog, IEnumerable<Channel> existing)
     {
         var taken = existing.Select(c => c.Definition.Signature).ToHashSet();
+
+        // Every candidate is checked against the library with the same rules a saved channel uses,
+        // so the counts shown are exactly what the channel would play.
+        var suggestions = new List<ChannelSuggestion>();
+        foreach (var candidate in Candidates(catalog))
+        {
+            var signature = candidate.Definition.Signature;
+            if (!taken.Add(signature))
+            {
+                continue;
+            }
+
+            var titles = new ChannelMatcher(candidate.Definition).Select(catalog);
+            var minimum = candidate.Minimum ?? MinMovies;
+            if (titles.Count < minimum)
+            {
+                continue;
+            }
+
+            var detail = candidate.Definition.Mode == ChannelMode.Pick
+                ? Count(titles.Sum(t => t.EpisodeCount), "episode")
+                : candidate.Definition.ContentType == ChannelContent.Shows
+                    ? Count(titles.Count, "show")
+                    : Count(titles.Count, "movie");
+            suggestions.Add(new ChannelSuggestion(candidate.Group, candidate.Name, detail, candidate.Definition));
+        }
+
+        return suggestions;
+    }
+
+    /// <summary>
+    /// True when a channel has the same rules as one PrimeTime would suggest for this library. Used to
+    /// guess where channels made before suggestions were recorded came from.
+    /// </summary>
+    public static Func<Channel, bool> LooksSuggested(CatalogSnapshot catalog)
+    {
+        var signatures = Candidates(catalog).Select(c => c.Definition.Signature).ToHashSet();
+        return channel => signatures.Contains(channel.Definition.Signature);
+    }
+
+    private static List<Candidate> Candidates(CatalogSnapshot catalog)
+    {
         var candidates = new List<Candidate>();
 
         AddCollections(catalog, candidates);
@@ -122,33 +164,7 @@ public static class ChannelSuggestions
                 new ChannelDefinition(ChannelContent.Shows, ChannelMode.Pick, null, null, [], [], [show.Id], AirOrder.OldestFirst), 1));
         }
 
-        // Every candidate is checked against the library with the same rules a saved channel uses,
-        // so the counts shown are exactly what the channel would play.
-        var suggestions = new List<ChannelSuggestion>();
-        foreach (var candidate in candidates)
-        {
-            var signature = candidate.Definition.Signature;
-            if (!taken.Add(signature))
-            {
-                continue;
-            }
-
-            var titles = new ChannelMatcher(candidate.Definition).Select(catalog);
-            var minimum = candidate.Minimum ?? MinMovies;
-            if (titles.Count < minimum)
-            {
-                continue;
-            }
-
-            var detail = candidate.Definition.Mode == ChannelMode.Pick
-                ? Count(titles.Sum(t => t.EpisodeCount), "episode")
-                : candidate.Definition.ContentType == ChannelContent.Shows
-                    ? Count(titles.Count, "show")
-                    : Count(titles.Count, "movie");
-            suggestions.Add(new ChannelSuggestion(candidate.Group, candidate.Name, detail, candidate.Definition));
-        }
-
-        return suggestions;
+        return candidates;
     }
 
     private sealed record Candidate(string Group, string Name, ChannelDefinition Definition, int? Minimum = null);
