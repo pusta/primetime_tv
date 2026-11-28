@@ -22,6 +22,8 @@ public static class AppApiEndpoints
     public const string Prefix = "/api/app/v1";
 
     private const int MaxGuideWindowSeconds = 48 * 3600;
+    // Tall enough for a sharp poster on a 4K TV's guide header.
+    private const int PosterHeight = 720;
     private const int MaxDeviceNameLength = 64;
     private const int MaxPlatformLength = 32;
 
@@ -107,14 +109,16 @@ public static class AppApiEndpoints
         signedIn.MapGet("/channels", (ChannelStore channels) =>
             Results.Ok(channels.List().Select(DescribeChannel)));
 
-        signedIn.MapGet("/guide", (long from, long to, ChannelStore channels, ScheduleStore schedule) =>
+        signedIn.MapGet("/guide", (long from, long to, ChannelStore channels, ScheduleStore schedule, MediaIndexStore index) =>
         {
             if (to <= from || to - from > MaxGuideWindowSeconds)
             {
                 return Results.BadRequest(new { error = "invalid_window" });
             }
 
-            var byChannel = schedule.Range(from, to).ToLookup(e => e.ChannelId);
+            var entries = schedule.Range(from, to);
+            var byChannel = entries.ToLookup(e => e.ChannelId);
+            var facts = index.GuideFactsFor(entries.Select(e => e.ItemId));
             return Results.Ok(new
             {
                 now = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
@@ -128,6 +132,10 @@ public static class AppApiEndpoints
                         subtitle = e.Subtitle,
                         start = e.StartTs,
                         end = e.EndTs,
+                        season = e.Season,
+                        episode = e.Episode,
+                        episodeTitle = facts.GetValueOrDefault(e.ItemId)?.EpisodeTitle,
+                        officialRating = facts.GetValueOrDefault(e.ItemId)?.OfficialRating,
                     }),
                 }),
             });
@@ -159,7 +167,45 @@ public static class AppApiEndpoints
                 communityRating = details?.CommunityRating,
                 overview = details?.Overview,
                 genres = details?.Genres ?? [],
+                imageUrl = ImageUrl(entry),
             });
+        });
+
+        // A movie's or show's poster, from Jellyfin. Only items in the index can be asked for, so an
+        // app token can't fetch arbitrary images from the Jellyfin server.
+        signedIn.MapGet("/images/{itemId}", async (
+            string itemId, HttpContext http, MediaIndexStore index, JellyfinConnectionStore connections,
+            SettingsStore settings, JellyfinClient client) =>
+        {
+            if (!index.HasMovieOrShow(itemId) || connections.Get() is not { } connection)
+            {
+                return Results.NotFound(new { error = "not_found" });
+            }
+
+            var ct = http.RequestAborted;
+            try
+            {
+                using var upstream = await client.OpenPrimaryImageAsync(
+                    connection.BaseUrl, settings.GetOrCreateDeviceId(), connection.Token, itemId, PosterHeight, ct);
+                if (upstream.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    return Results.NotFound(new { error = "no_image" });
+                }
+
+                if (!upstream.IsSuccessStatusCode)
+                {
+                    return Results.StatusCode(StatusCodes.Status502BadGateway);
+                }
+
+                var bytes = await upstream.Content.ReadAsByteArrayAsync(ct);
+                // Posters rarely change, and a new one only shows up a day late at worst.
+                http.Response.Headers.CacheControl = "private, max-age=86400";
+                return Results.File(bytes, upstream.Content.Headers.ContentType?.ToString() ?? "image/jpeg");
+            }
+            catch (JellyfinException)
+            {
+                return Results.StatusCode(StatusCodes.Status502BadGateway);
+            }
         });
 
         signedIn.MapPost("/channels/{id:long}/play", async (
@@ -267,6 +313,13 @@ public static class AppApiEndpoints
             await playback.StopAsync(playId, ct);
             return Results.NoContent();
         });
+    }
+
+    /// <summary>The poster to show for a program: the movie's own, or for an episode, its show's.</summary>
+    private static string? ImageUrl(ScheduleEntry entry)
+    {
+        var itemId = entry.ItemType == ScheduleItemType.Episode ? entry.ShowId : entry.ItemId;
+        return itemId is null ? null : $"{Prefix}/images/{Uri.EscapeDataString(itemId)}";
     }
 
     private static object DescribeChannel(Channel channel) => new

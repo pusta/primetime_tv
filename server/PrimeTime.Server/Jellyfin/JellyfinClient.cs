@@ -271,6 +271,33 @@ public sealed class JellyfinClient(HttpClient http)
             },
         ];
 
+    /// <summary>
+    /// Opens an item's primary image (a movie's or show's poster), scaled down to at most
+    /// <paramref name="maxHeight"/> pixels. The caller reads the body and disposes the response.
+    /// </summary>
+    public async Task<HttpResponseMessage> OpenPrimaryImageAsync(
+        string baseUrl, string deviceId, string token, string itemId, int maxHeight, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            $"{baseUrl}/Items/{Uri.EscapeDataString(itemId)}/Images/Primary?maxHeight={maxHeight}&quality=90");
+        request.Headers.TryAddWithoutValidation("Authorization", AuthHeader(deviceId, token));
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(DefaultTimeout);
+        try
+        {
+            return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new JellyfinException("Timed out waiting for the Jellyfin server.", ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new JellyfinException("Couldn't reach the Jellyfin server.", ex);
+        }
+    }
+
     /// <summary>Opens a stream file. The caller reads the body and disposes the response.</summary>
     public async Task<HttpResponseMessage> OpenStreamAsync(
         string baseUrl, string deviceId, string token, string pathAndQuery, CancellationToken ct, string? range = null)
