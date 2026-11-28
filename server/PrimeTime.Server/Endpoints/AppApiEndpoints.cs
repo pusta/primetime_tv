@@ -107,17 +107,6 @@ public static class AppApiEndpoints
         signedIn.MapGet("/channels", (ChannelStore channels) =>
             Results.Ok(channels.List().Select(DescribeChannel)));
 
-        signedIn.MapGet("/channels/{id:long}/logo", (long id, HttpResponse response, ChannelLogoStore logos) =>
-        {
-            if (logos.Get(id) is not { } logo)
-            {
-                return Results.NotFound(new { error = "not_found" });
-            }
-
-            response.Headers.CacheControl = "private, max-age=31536000, immutable";
-            return Results.File(logo.Data, logo.ContentType);
-        });
-
         signedIn.MapGet("/guide", (long from, long to, ChannelStore channels, ScheduleStore schedule) =>
         {
             if (to <= from || to - from > MaxGuideWindowSeconds)
@@ -286,7 +275,6 @@ public static class AppApiEndpoints
         channel.Number,
         channel.Name,
         channel.Color,
-        logoUrl = channel.LogoVersion is { } version ? $"{Prefix}/channels/{channel.Id}/logo?v={version}" : null,
     };
 
     private static IResult TokenError(string code) => Results.BadRequest(new { error = code });

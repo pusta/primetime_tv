@@ -52,7 +52,6 @@ builder.Services.AddScoped<LibraryService>();
 builder.Services.AddSingleton<CollectionStore>();
 builder.Services.AddSingleton<CatalogStore>();
 builder.Services.AddSingleton<ChannelStore>();
-builder.Services.AddSingleton<ChannelLogoStore>();
 builder.Services.AddSingleton<ChannelColors>();
 builder.Services.AddSingleton<ScheduleStore>();
 builder.Services.AddSingleton<ScheduleService>();

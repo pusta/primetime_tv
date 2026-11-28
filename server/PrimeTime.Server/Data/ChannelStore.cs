@@ -39,7 +39,6 @@ public sealed class ChannelStore(Database database)
         {
             command.CommandText = """
                 SELECT id, number, name, content_type, mode, year_from, year_before, genres, studios, air_order,
-                       (SELECT updated_at FROM channel_logos l WHERE l.channel_id = channels.id),
                        color, color_custom, ratings, min_score, min_minutes, max_minutes,
                        added_within_days, keywords, people, similar_count, suggested
                 FROM channels ORDER BY number;
@@ -58,20 +57,19 @@ public sealed class ChannelStore(Database database)
                     picks.GetValueOrDefault(id) ?? [],
                     reader.GetString(9))
                 {
-                    Ratings = ReadList(reader.GetString(13)),
-                    MinScore = reader.IsDBNull(14) ? null : reader.GetDouble(14),
-                    MinMinutes = reader.IsDBNull(15) ? null : reader.GetInt32(15),
-                    MaxMinutes = reader.IsDBNull(16) ? null : reader.GetInt32(16),
-                    AddedWithinDays = reader.IsDBNull(17) ? null : reader.GetInt32(17),
-                    Keywords = ReadList(reader.GetString(18)),
-                    People = ReadList(reader.GetString(19)),
-                    SimilarCount = reader.IsDBNull(20) ? null : reader.GetInt32(20),
+                    Ratings = ReadList(reader.GetString(12)),
+                    MinScore = reader.IsDBNull(13) ? null : reader.GetDouble(13),
+                    MinMinutes = reader.IsDBNull(14) ? null : reader.GetInt32(14),
+                    MaxMinutes = reader.IsDBNull(15) ? null : reader.GetInt32(15),
+                    AddedWithinDays = reader.IsDBNull(16) ? null : reader.GetInt32(16),
+                    Keywords = ReadList(reader.GetString(17)),
+                    People = ReadList(reader.GetString(18)),
+                    SimilarCount = reader.IsDBNull(19) ? null : reader.GetInt32(19),
                 },
-                    reader.IsDBNull(10) ? null : reader.GetInt64(10),
-                    reader.IsDBNull(11) ? null : reader.GetString(11),
-                    reader.GetInt64(12) == 1)
+                    reader.IsDBNull(10) ? null : reader.GetString(10),
+                    reader.GetInt64(11) == 1)
                 {
-                    Suggested = reader.IsDBNull(21) ? null : reader.GetInt64(21) == 1,
+                    Suggested = reader.IsDBNull(20) ? null : reader.GetInt64(20) == 1,
                 });
             }
         }

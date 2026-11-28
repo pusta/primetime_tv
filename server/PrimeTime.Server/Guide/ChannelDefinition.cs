@@ -86,13 +86,11 @@ public sealed record ChannelDefinition(
 }
 
 public sealed record Channel(
-    long Id, int Number, string Name, ChannelDefinition Definition, long? LogoVersion, string? Color, bool ColorCustom)
+    long Id, int Number, string Name, ChannelDefinition Definition, string? Color, bool ColorCustom)
 {
     /// <summary>Whether the channel was added from a suggestion. Null for channels made before this was recorded.</summary>
     public bool? Suggested { get; init; }
 
-    /// <summary>Changes whenever the image does, so browsers can cache each version for good.</summary>
-    public string? LogoUrl => LogoVersion is { } version ? $"/api/channels/{Id}/logo?v={version}" : null;
 }
 
 /// <summary>Tests catalog titles against a channel's definition.</summary>
