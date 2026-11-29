@@ -201,6 +201,9 @@ $("#password-form").addEventListener("submit", async (event) => {
 // ---- Linking apps -------------------------------------------------------------
 
 let linkCode = null;
+// Whether linkCode is the whole code. The QR code's link only has the first half, and the rest has to be
+// read off the device, so a link someone else sends can't be approved with a click.
+let linkComplete = false;
 
 function showLinkStep(step) {
   $("#link-form").hidden = step !== "form";
@@ -216,10 +219,16 @@ function showLinkDone(message) {
 async function reviewLink(code) {
   const pending = await api("GET", `/api/devices/link?code=${encodeURIComponent(code)}`);
   linkCode = code;
+  linkComplete = pending.complete;
   $("#link-device").textContent = pending.platform ? `${pending.name} (${pending.platform})` : pending.name;
   $("#link-code").textContent = code.toUpperCase();
+  $("#link-code-start").textContent = code.toUpperCase();
+  $("#link-code-line").hidden = !linkComplete;
+  $("#link-rest").hidden = linkComplete;
+  $("#link-code-rest").value = "";
   $("#link-error").hidden = true;
   showLinkStep("confirm");
+  if (!linkComplete) $("#link-code-rest").focus();
 }
 
 async function openLink() {
@@ -250,8 +259,19 @@ $("#link-form").addEventListener("submit", async (event) => {
 
 async function decideLink(action, done) {
   const buttons = [$("#link-approve"), $("#link-deny")];
+  let code = linkCode;
+  if (action === "approve" && !linkComplete) {
+    const rest = $("#link-code-rest").value.replace(/[^a-z0-9]/gi, "");
+    if (rest.length !== 4) {
+      $("#link-error").hidden = false;
+      $("#link-error").textContent = "Enter the four letters after the dash, as shown on your device.";
+      $("#link-code-rest").focus();
+      return;
+    }
+    code = linkCode + rest;
+  }
   try {
-    await busy(buttons, () => api("POST", `/api/devices/link/${action}`, { code: linkCode }));
+    await busy(buttons, () => api("POST", `/api/devices/link/${action}`, { code }));
     showLinkDone(done);
   } catch (err) {
     $("#link-error").hidden = false;
@@ -259,7 +279,10 @@ async function decideLink(action, done) {
   }
 }
 
-$("#link-approve").addEventListener("click", () => decideLink("approve", "Device linked. You can go back to it now."));
+$("#link-confirm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  decideLink("approve", "Device linked. You can go back to it now.");
+});
 $("#link-deny").addEventListener("click", () => decideLink("deny", "Cancelled. The device wasn't linked."));
 
 // ---- Channel numbers -----------------------------------------------------------
@@ -549,6 +572,7 @@ async function loadDevices() {
     text.textContent = device.name;
     const detail = document.createElement("small");
     detail.textContent = [device.platform, `Last used ${formatTime(device.lastSeenAt * 1000)}`].filter(Boolean).join(" · ");
+    detail.title = `Signed out automatically if it isn't used until ${formatTime(device.expiresAt * 1000)}`;
     text.append(detail);
 
     const remove = document.createElement("button");

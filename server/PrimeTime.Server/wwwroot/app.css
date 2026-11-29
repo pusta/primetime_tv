@@ -416,6 +416,9 @@ input[type="color"].color-input { width: 56px; height: 36px; padding: 2px; }
 .device-list small { display: block; color: var(--muted); }
 #link-view p { margin: 0 0 12px; }
 #link-confirm .actions { margin-top: 4px; }
+.code-entry { display: flex; align-items: center; gap: 6px; margin-top: 6px; font: 600 1.25rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; }
+.code-entry input { width: 7ch; font: inherit; letter-spacing: inherit; text-transform: uppercase; }
+#link-rest small { display: block; margin-top: 6px; font-weight: 400; color: var(--muted); }
 
 .more-filters { border-top: 1px solid var(--border); padding-top: 12px; }
 .more-filters summary { cursor: pointer; font-weight: 500; }

@@ -291,15 +291,20 @@
         <p class="error" role="alert" hidden></p>
         <button type="submit">Continue</button>
       </form>
-      <div id="link-confirm" hidden>
+      <form id="link-confirm" autocomplete="off" hidden>
         <p>Link <strong id="link-device"></strong> to your PrimeTime server?</p>
-        <p class="muted">Code <span id="link-code"></span>. Only continue if you started this on your own device. It will be able to watch your channels, but not change any settings.</p>
+        <p class="muted">Only continue if you started this on your own device. It will be able to watch your channels, but not change any settings.</p>
+        <p class="muted" id="link-code-line">Code <span id="link-code"></span>.</p>
+        <label id="link-rest" hidden>Enter the rest of the code shown on your device
+          <span class="code-entry"><span id="link-code-start"></span><span aria-hidden="true">-</span><input id="link-code-rest" maxlength="4" autocapitalize="characters" spellcheck="false" placeholder="····" aria-describedby="link-rest-hint"></span>
+          <small id="link-rest-hint">The four letters after the dash.</small>
+        </label>
         <p class="error" id="link-error" role="alert" hidden></p>
         <div class="actions">
-          <button type="button" id="link-approve">Link device</button>
+          <button type="submit" id="link-approve">Link device</button>
           <button type="button" class="secondary" id="link-deny">Cancel</button>
         </div>
-      </div>
+      </form>
       <div id="link-done" hidden>
         <p id="link-result"></p>
         <a class="button secondary" href="#/guide">Go to the Guide</a>
@@ -445,7 +450,7 @@
                 <h2>Linked apps</h2>
                 <a class="button secondary" href="#/link">Link a device</a>
               </div>
-              <p class="hint devices-hint">Apps can watch your channels but can't change any settings.</p>
+              <p class="hint devices-hint">Apps can watch your channels but can't change any settings. An app that isn't used for 90 days is signed out and has to be linked again.</p>
               <ul class="device-list" id="device-list"></ul>
               <p class="muted" id="devices-empty" hidden>No apps linked yet.</p>
               <p class="error" id="devices-error" role="alert" hidden></p>

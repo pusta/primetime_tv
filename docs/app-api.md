@@ -23,16 +23,19 @@ enters. Times are Unix seconds. Errors are JSON with an `error` code.
      "deviceCode": "<secret, keep private>",
      "userCode": "BCDF-GHJK",
      "verificationUri": "http://server:8080/#/link",
-     "verificationUriComplete": "http://server:8080/#/link?code=BCDF-GHJK",
+     "verificationUriComplete": "http://server:8080/#/link?code=BCDF",
      "expiresIn": 600,
      "interval": 5
    }
    ```
 
-2. Show `verificationUriComplete` as a QR code. Also show `userCode` and `verificationUri`, for anyone
-   who'd rather type them. The URLs use the server's `publicUrl`, or if that isn't set, the address the
-   app connected with.
-3. The user scans it, signs in on the website if needed, and approves the device.
+2. Show `verificationUriComplete` as a QR code, and **always show `userCode` next to it**. Also show
+   `verificationUri` for anyone who'd rather type the code. The URLs use the server's `publicUrl`, or if
+   that isn't set, the address the app connected with.
+3. The user scans it and signs in on the website if needed. The QR code's link carries only the first
+   half of the code, so to approve the device they type the other half from the app's screen. This
+   proves the person approving can see the device, so a link someone else sends them can't be approved
+   with a click. Typing the whole code at `verificationUri` approves it in one step.
 4. Every `interval` seconds, `POST /device/token` with `{ "deviceCode": "..." }`. A `400` has one of:
 
    | `error`                 | Meaning                                         |
@@ -41,12 +44,13 @@ enters. Times are Unix seconds. Errors are JSON with an `error` code.
    | `slow_down`             | Checked too soon; wait longer before the next   |
    | `access_denied`         | The user cancelled; stop                        |
    | `expired_token`         | Took over 10 minutes; start again               |
-   | `invalid_grant`         | Unknown or already-used code; start again       |
+   | `invalid_grant`         | Unknown or already-used code, or the admin changed their password before the app collected its token; start again |
 
    Success returns `{ "accessToken": "ptd_...", "tokenType": "Bearer" }`, once only. Store it in the Keychain.
 
 Send `Authorization: Bearer <token>` on the routes below. A `401` means the token is no longer valid:
-the device was removed under *Settings → Devices*, or the admin changed their password. Go back to step 1.
+the device was removed under *Settings → Devices*, the admin changed their password, or the app wasn't
+used for 90 days. Go back to step 1. A token in regular use doesn't expire.
 
 App tokens can only watch. They can't reach the admin API, and web sign-in cookies don't work here.
 
