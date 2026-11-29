@@ -156,22 +156,52 @@ The backup holds the encryption keys alongside the database, so store it as care
 
 ### Reaching it from outside your home
 
-PrimeTime serves plain HTTP. To use it away from home, either reach it over a VPN (such as Tailscale
-or WireGuard), or put it behind a reverse proxy that adds HTTPS. With a proxy:
+PrimeTime serves plain HTTP. To use it away from home, the safest way is a VPN (such as Tailscale
+or WireGuard): nothing is exposed to the internet, and everything works as it does at home.
+
+Otherwise, put it behind a reverse proxy that adds HTTPS:
 
 1. Point the proxy at PrimeTime's port. For example, with Caddy:
 
    ```
    primetime.example.com {
-       reverse_proxy 192.168.1.20:8080
+       reverse_proxy 127.0.0.1:8080
    }
    ```
 
 2. Set `PRIMETIME_TRUSTED_PROXIES` to the proxy's IP address (or its Docker network's range, such as
    `172.18.0.0/16`, if the proxy runs in Docker), so PrimeTime trusts its `X-Forwarded-*` headers.
+   Keep it as narrow as you can: any address in it can claim to be any client.
 3. Set `PRIMETIME_PUBLIC_URL` to the HTTPS address, for example `https://primetime.example.com`.
+   Sign-in cookies are then only ever sent over HTTPS, so signing in over plain HTTP stops working
+   (except from the machine itself, at `http://localhost:8080`).
 
 Video passes through the proxy too, so make sure it doesn't buffer or time out long responses.
+
+#### Before exposing it to the internet
+
+The proxy only protects PrimeTime if it's the only way in. Before opening a port on your router:
+
+- **Close the direct port.** With the proxy on the same machine, set `PRIMETIME_BIND_ADDRESS=127.0.0.1`
+  so PrimeTime's port only answers the machine itself. With the proxy in Docker, put both on one
+  Docker network, point the proxy at `primetime:8080`, and remove the `ports:` section. With the
+  proxy on another machine, firewall PrimeTime's port so only the proxy can reach it.
+- **Finish setup first.** Create the admin account before the server is reachable from outside.
+- **Turn on HSTS** at the proxy once HTTPS works (Caddy: `header Strict-Transport-Security "max-age=31536000"`),
+  so browsers never fall back to HTTP.
+- **Use a long, unique admin password.** The admin login has no second factor, so consider keeping
+  the web UI behind your VPN or an authentication gateway, and only exposing what the apps use
+  (`/api/app/v1/`).
+- **Keep the proxy's logs private.** Playback addresses in them work as passwords for as long as the
+  stream lasts.
+
+Then check from outside your network (for example, from a phone on mobile data):
+
+1. `https://primetime.example.com` loads, and signing in works.
+2. `http://<your public IP>:8080` doesn't connect.
+3. In the browser's developer tools, the `primetime.auth` cookie is marked `Secure`, `HttpOnly`
+   and `SameSite=Strict`.
+4. *Settings → Streams* shows your phone's real address, not the proxy's, while you watch something.
 
 ### Useful commands
 
@@ -196,11 +226,13 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 ## First-time setup
 
-Open `http://<this machine's address>:8080` (or the port you set as `PRIMETIME_HTTP_PORT`). Do this
-straight away: until the admin account exists, anyone who can reach the port can create it.
+Open `http://<this machine's address>:8080` (or the port you set as `PRIMETIME_HTTP_PORT`).
 
-1. **Create the admin account.** The first visit asks for a username and password. This is the
-   PrimeTime admin login, separate from your Jellyfin users.
+1. **Create the admin account.** The first visit asks for a setup code, a username and a password.
+   The setup code proves you run the server: PrimeTime writes it to its log each time it starts
+   until the admin account exists. See it with `docker compose logs primetime` (or
+   `docker logs primetime`). The username and password are the PrimeTime admin login, separate
+   from your Jellyfin users.
 2. **Connect Jellyfin.** This starts a one-time setup. Enter the server URL and choose how PrimeTime
    signs in:
    - **API key** (recommended): in Jellyfin, open *Dashboard → API Keys*, create a key named
@@ -339,10 +371,11 @@ Set these in `.env` (see [.env.example](.env.example)):
 | --------------------- | ------------- | --------------------------------------------------- |
 | `PRIMETIME_IMAGE_TAG` | `latest`     | Which published image to run: `latest`, a version, or `edge` |
 | `PRIMETIME_HTTP_PORT` | `8080`        | Port on your machine for the web UI and API         |
+| `PRIMETIME_BIND_ADDRESS` | *(empty)*  | Address the port listens on; empty for all, `127.0.0.1` for a proxy on the same machine |
 | `TZ`                  | `UTC`         | Time zone for logs, for example `America/New_York`  |
 | `PRIMETIME_LOG_LEVEL` | `Information` | `Trace`, `Debug`, `Information`, `Warning`, `Error` |
 | `PRIMETIME_TRUSTED_PROXIES` | *(empty)* | IP addresses or CIDR ranges of reverse proxies to trust |
-| `PRIMETIME_PUBLIC_URL` | *(empty)* | The address people reach PrimeTime at; QR codes for the apps link here |
+| `PRIMETIME_PUBLIC_URL` | *(empty)* | The address people reach PrimeTime at; QR codes for the apps link here. With `https://`, sign-in only works over HTTPS |
 
 Everything else (admin account, Jellyfin connection) is set in the web UI and stored in the
 `primetime-data` Docker volume.

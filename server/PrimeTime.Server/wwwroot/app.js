@@ -159,10 +159,10 @@ window.addEventListener("hashchange", () => route().catch(() => {}));
 $("#setup-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const { username, password, confirm } = Object.fromEntries(new FormData(form));
+  const { setupCode, username, password, confirm } = Object.fromEntries(new FormData(form));
   if (password !== confirm) return setMessage(form, "error", "The passwords don't match.");
   try {
-    await busy([$("button", form)], () => api("POST", "/api/setup", { username, password }));
+    await busy([$("button", form)], () => api("POST", "/api/setup", { setupCode, username, password }));
     form.reset();
     await route();
   } catch (err) {

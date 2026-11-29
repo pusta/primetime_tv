@@ -2,10 +2,13 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using PrimeTime.Server.Data;
+using PrimeTime.Server.Security;
 
 namespace PrimeTime.Server.Endpoints;
 
 public sealed record CredentialsRequest(string? Username, string? Password);
+
+public sealed record SetupRequest(string? Username, string? Password, string? SetupCode);
 
 public sealed record PasswordChangeRequest(string? CurrentPassword, string? NewPassword);
 
@@ -32,9 +35,28 @@ public static class AuthEndpoints
             });
         });
 
-        // Creates the first admin account. Only works while no admin exists.
-        api.MapPost("/setup", async (CredentialsRequest body, HttpContext http, AdminUserStore users, SessionStore sessions) =>
+        // Creates the first admin account. Only works while no admin exists, and with the setup code from the log.
+        api.MapPost("/setup", async (
+            SetupRequest body, HttpContext http, AdminUserStore users, SessionStore sessions, SetupCode setupCode,
+            PrimeTimeOptions options) =>
         {
+            if (users.AnyExist())
+            {
+                return SetupDone();
+            }
+
+            if (NeedsHttps(http, options) is { } https)
+            {
+                return https;
+            }
+
+            if (!setupCode.Matches(body.SetupCode))
+            {
+                return Results.Json(
+                    new { error = "That setup code isn't right. Find the current one in PrimeTime's log." },
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
+
             var username = body.Username?.Trim() ?? "";
             var password = body.Password ?? "";
             if (username.Length is < 1 or > 64)
@@ -50,16 +72,22 @@ public static class AuthEndpoints
             var admin = users.CreateFirstAdmin(username, password);
             if (admin is null)
             {
-                return Results.Json(new { error = "Setup is already complete. Sign in instead." },
-                    statusCode: StatusCodes.Status409Conflict);
+                return SetupDone();
             }
 
+            setupCode.Retire();
             await SignInAsync(http, admin, sessions);
             return Results.Ok(new { username = admin.Username });
         }).RequireRateLimiting("auth");
 
-        api.MapPost("/login", async (CredentialsRequest body, HttpContext http, AdminUserStore users, SessionStore sessions) =>
+        api.MapPost("/login", async (
+            CredentialsRequest body, HttpContext http, AdminUserStore users, SessionStore sessions, PrimeTimeOptions options) =>
         {
+            if (NeedsHttps(http, options) is { } https)
+            {
+                return https;
+            }
+
             var admin = users.VerifyCredentials(body.Username?.Trim() ?? "", body.Password ?? "");
             if (admin is null)
             {
@@ -115,6 +143,27 @@ public static class AuthEndpoints
             ],
             CookieAuthenticationDefaults.AuthenticationScheme);
         return http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+    }
+
+    private static IResult SetupDone() =>
+        Results.Json(new { error = "Setup is already complete. Sign in instead." },
+            statusCode: StatusCodes.Status409Conflict);
+
+    /// <summary>
+    /// With an HTTPS public address the cookie is Secure-only, and a browser on plain HTTP would drop it, so
+    /// say where to sign in instead. The machine itself is allowed: browsers accept Secure cookies on localhost.
+    /// </summary>
+    private static IResult? NeedsHttps(HttpContext http, PrimeTimeOptions options)
+    {
+        if (!options.HttpsOnly || http.Request.IsHttps)
+        {
+            return null;
+        }
+
+        var address = http.Connection.RemoteIpAddress;
+        return address is not null && System.Net.IPAddress.IsLoopback(address)
+            ? null
+            : Error($"Sign in at {options.PublicUrl} instead.");
     }
 
     private static IResult Error(string message) => Results.BadRequest(new { error = message });
