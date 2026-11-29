@@ -570,40 +570,6 @@ async function loadDevices() {
   }
 }
 
-// ---- Theme ------------------------------------------------------------------
-
-const THEME_KEY = "primetime.theme";
-const systemDark = matchMedia("(prefers-color-scheme: dark)");
-
-function savedTheme() {
-  try {
-    const theme = localStorage.getItem(THEME_KEY);
-    return theme === "light" || theme === "dark" ? theme : null;
-  } catch {
-    return null; // Storage can be blocked; the toggle still works until the page reloads.
-  }
-}
-
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  const label = `Switch to ${theme === "dark" ? "light" : "dark"} mode`;
-  $("#theme-toggle").title = label;
-  $("#theme-toggle").setAttribute("aria-label", label);
-}
-
-applyTheme(document.documentElement.dataset.theme);
-
-// Follow the device until a choice has been made here.
-systemDark.addEventListener("change", (event) => {
-  if (!savedTheme()) applyTheme(event.matches ? "dark" : "light");
-});
-
-$("#theme-toggle").addEventListener("click", () => {
-  const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  try { localStorage.setItem(THEME_KEY, theme); } catch { /* Applies to this page load only. */ }
-  applyTheme(theme);
-});
-
 $("#logout").addEventListener("click", async () => {
   await api("POST", "/api/logout");
   await route();
@@ -873,7 +839,8 @@ const HALF_HOUR = 1800;
 const GUIDE_WINDOW = 8 * 3600;
 const GUIDE_STEP = 4 * 3600;
 const GUIDE_REFRESH_MS = 60000;
-const GUIDE_LOOKBACK = 24 * 3600;
+// How far back the guide goes, to look over what was on.
+const GUIDE_LOOKBACK = 2 * 3600;
 const GUIDE_LOOKAHEAD = 7 * 24 * 3600;
 
 let guideStart = null;
@@ -881,8 +848,9 @@ let guideTimer = null;
 let guideData = null;
 // The program shown in the panel above the grid, by channel and start time so it survives refreshes.
 let guidePick = null;
-// Set when the guide moves to a new time window, so the next render scrolls to the right place.
-let guideNeedsScroll = true;
+// Set when the guide moves to a new time window, so the next render scrolls to the right place:
+// "now" brings the current time into view, "start" shows the start of the window.
+let guideNeedsScroll = "now";
 
 function nowSeconds() {
   return Math.floor(Date.now() / 1000);
@@ -891,6 +859,11 @@ function nowSeconds() {
 function currentGuideStart() {
   const now = nowSeconds();
   return now - (now % HALF_HOUR);
+}
+
+// The earliest the guide can start: the half hour two hours ago.
+function earliestGuideStart() {
+  return currentGuideStart() - GUIDE_LOOKBACK;
 }
 
 function routeGuide() {
@@ -914,7 +887,11 @@ function routeGuide() {
 
 async function loadGuide() {
   clearTimeout(guideTimer);
-  guideStart ??= currentGuideStart();
+  // It opens on the current half hour, and goes back at most two hours from there.
+  if (guideStart === null || guideStart < earliestGuideStart()) {
+    guideStart = guideStart === null ? currentGuideStart() : earliestGuideStart();
+    guideNeedsScroll = "now";
+  }
   const guide = await api("GET", `/api/guide?from=${guideStart}&to=${guideStart + GUIDE_WINDOW}`);
   guideData = guide;
 
@@ -942,6 +919,20 @@ function durationLabel(seconds) {
   return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
 }
 
+// What a guide box shows under its title, as in the apps: "1995 · G · 1h 21m" for a movie,
+// "S2-E5 · Episode Name · TV-14 · 30m" for an episode.
+function detailsLine(program) {
+  const parts = [];
+  // A movie's subtitle is its year.
+  if (program.type !== "episode" && /^\d+$/.test(program.subtitle ?? "")) parts.push(program.subtitle);
+  if (program.season != null && program.episode != null) parts.push(`S${program.season}-E${program.episode}`);
+  else if (program.episode != null) parts.push(`E${program.episode}`);
+  if (program.episodeTitle) parts.push(program.episodeTitle);
+  parts.push(program.officialRating || "Not Rated");
+  parts.push(durationLabel(program.end - program.start));
+  return parts.join(" · ");
+}
+
 function guideOffset(seconds) {
   return ((seconds - guideStart) / 60) * PIXELS_PER_MINUTE;
 }
@@ -950,14 +941,15 @@ function isOnAir(program, now) {
   return program.start <= now && now < program.end;
 }
 
-// Keeps the picked program if it's still in the guide; otherwise falls back to what's on now,
+// Keeps the picked program if it's still in the guide, even once it has ended, so a look back at
+// what was on survives the guide's refresh. Otherwise falls back to what's on now,
 // on the same channel if there was one, or the first channel.
 function resolvePick(guide) {
   const channelOf = (id) => guide.channels.find((c) => c.id === id);
   if (guidePick) {
     const channel = channelOf(guidePick.channelId);
     const program = channel?.programs.find((p) => p.start === guidePick.start);
-    if (channel && program && program.end > guide.now) return { channel, program };
+    if (channel && program) return { channel, program };
   }
   const order = guidePick ? [channelOf(guidePick.channelId), ...guide.channels] : guide.channels;
   for (const channel of order.filter(Boolean)) {
@@ -967,7 +959,8 @@ function resolvePick(guide) {
   return null;
 }
 
-// Synopses come one program at a time, so browsing the guide stays quick. Keyed by channel and start.
+// Synopses and posters come one program at a time, so browsing the guide stays quick.
+// Keyed by channel and start.
 const programDetails = new Map();
 let overviewFor = null;
 
@@ -975,29 +968,42 @@ async function showOverview(channel, program) {
   const key = `${channel.id}:${program.start}`;
   overviewFor = key;
   const overview = $("#hero-overview");
-  const cached = programDetails.get(key);
-  if (cached !== undefined) {
-    overview.classList.remove("loading");
-    overview.textContent = cached ?? "";
-    overview.hidden = !cached;
+  let details = programDetails.get(key);
+  if (details === undefined) {
+    // Keep the old text in place but faded until the new one arrives, so the panel doesn't jump.
+    // The poster's placeholder stays the same size, so it doesn't either.
+    overview.classList.add("loading");
+    showPoster(null);
+    details = { overview: null, imageUrl: null };
+    try {
+      const found = await api("GET", `/api/guide/channels/${channel.id}/programs/${program.start}`);
+      details = { overview: found.overview?.trim() || null, imageUrl: found.imageUrl ?? null };
+    } catch {
+      // A program that has dropped out of the schedule just shows no synopsis.
+    }
+    programDetails.set(key, details);
+    if (programDetails.size > 300) programDetails.delete(programDetails.keys().next().value);
+    if (overviewFor !== key) return; // Another program was picked while this one loaded.
+  }
+  overview.classList.remove("loading");
+  overview.textContent = details.overview ?? "";
+  overview.hidden = !details.overview;
+  showPoster(details.imageUrl);
+}
+
+// The poster shows once it has loaded; until then, or without one, the placeholder holds its place.
+function showPoster(url) {
+  const img = $("#hero-poster-img");
+  if (!url) {
+    img.hidden = true;
+    img.removeAttribute("src");
     return;
   }
-
-  // Keep the old text in place but faded until the new one arrives, so the panel doesn't jump.
-  overview.classList.add("loading");
-  let text = null;
-  try {
-    const details = await api("GET", `/api/guide/channels/${channel.id}/programs/${program.start}`);
-    text = details.overview?.trim() || null;
-  } catch {
-    // A program that has dropped out of the schedule just shows no synopsis.
-  }
-  programDetails.set(key, text);
-  if (programDetails.size > 300) programDetails.delete(programDetails.keys().next().value);
-  if (overviewFor !== key) return; // Another program was picked while this one loaded.
-  overview.classList.remove("loading");
-  overview.textContent = text ?? "";
-  overview.hidden = !text;
+  if (img.getAttribute("src") === url && !img.hidden) return;
+  img.hidden = true;
+  img.onload = () => { if (img.getAttribute("src") === url) img.hidden = false; };
+  img.onerror = () => { img.hidden = true; };
+  img.src = url;
 }
 
 function renderHero(pick, now) {
@@ -1024,7 +1030,7 @@ function renderHero(pick, now) {
     program.type === "movie" ? program.year : null,
     program.genres?.[0],
     durationLabel(program.end - program.start),
-    program.rating,
+    program.officialRating || program.rating,
   ].filter(Boolean).join(" · ");
 
   showOverview(channel, program);
@@ -1041,6 +1047,14 @@ function pickProgram(channel, program) {
     block.classList.toggle("picked", picked);
     block.setAttribute("aria-pressed", String(picked));
   }
+  markPickedRow();
+}
+
+// The picked program's channel gets the stronger wash, as the on-air program does.
+function markPickedRow() {
+  for (const row of $("#guide-inner").querySelectorAll(".guide-row[data-channel]")) {
+    row.classList.toggle("picked", Number(row.dataset.channel) === guidePick?.channelId);
+  }
 }
 
 function renderGuide(guide) {
@@ -1052,7 +1066,7 @@ function renderGuide(guide) {
 
   $("#guide-date").textContent = new Date(guideStart * 1000)
     .toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-  $("#guide-earlier").disabled = guideStart - GUIDE_STEP < guide.now - GUIDE_LOOKBACK;
+  $("#guide-earlier").disabled = guideStart <= earliestGuideStart();
   $("#guide-later").disabled = guideStart + GUIDE_STEP > guide.now + GUIDE_LOOKAHEAD - GUIDE_WINDOW;
 
   const pick = resolvePick(guide);
@@ -1085,6 +1099,8 @@ function renderGuide(guide) {
   for (const channel of guide.channels) {
     const row = document.createElement("div");
     row.className = "guide-row";
+    row.dataset.channel = channel.id;
+    row.classList.toggle("picked", guidePick?.channelId === channel.id);
     if (channel.color) row.style.setProperty("--channel", channel.color);
 
     const cell = document.createElement("div");
@@ -1138,13 +1154,9 @@ function renderGuide(guide) {
       const title = document.createElement("strong");
       title.textContent = program.title;
       block.append(title);
-      const detail = program.type === "episode" ? program.subtitle : null;
-      const line = onAir ? detail : [clockLabel(program.start), detail].filter(Boolean).join(" · ");
-      if (line) {
-        const small = document.createElement("small");
-        small.textContent = line;
-        block.append(small);
-      }
+      const small = document.createElement("small");
+      small.textContent = detailsLine(program);
+      block.append(small);
       track.append(block);
     }
     if (channel.programs.length === 0) {
@@ -1167,23 +1179,24 @@ function renderGuide(guide) {
 
   // On narrow screens, bring the current time into view rather than the start of the half hour.
   if (guideNeedsScroll) {
-    guideNeedsScroll = false;
+    const toStart = guideNeedsScroll === "start";
+    guideNeedsScroll = null;
     const scroll = $("#guide-scroll");
     const label = $(".guide-channel").offsetWidth;
     const visible = scroll.clientWidth - label;
     const nowAt = guideOffset(guide.now);
     const inWindow = guide.now >= guideStart && guide.now < windowEnd;
-    scroll.scrollLeft = inWindow && nowAt > visible / 3 ? nowAt - visible / 4 : 0;
+    scroll.scrollLeft = !toStart && inWindow && nowAt > visible / 3 ? nowAt - visible / 4 : 0;
   }
 }
 
-function moveGuide(start) {
+function moveGuide(start, scrollTo = "now") {
   guideStart = start;
-  guideNeedsScroll = true;
+  guideNeedsScroll = scrollTo;
   loadGuide().catch(() => {});
 }
 
-$("#guide-earlier").addEventListener("click", () => moveGuide(guideStart - GUIDE_STEP));
+$("#guide-earlier").addEventListener("click", () => moveGuide(Math.max(earliestGuideStart(), guideStart - GUIDE_STEP), "start"));
 $("#guide-later").addEventListener("click", () => moveGuide(guideStart + GUIDE_STEP));
 $("#guide-now").addEventListener("click", () => {
   guidePick = null;
