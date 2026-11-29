@@ -296,6 +296,12 @@ public sealed class Database
         """
         DROP TABLE channel_logos;
         """,
+
+        // 15: A new automatic palette. Channels on Automatic get a fresh color at startup
+        // (ChannelColors.FillMissing); colors picked by hand stay.
+        """
+        UPDATE channels SET color = NULL WHERE color_custom = 0;
+        """,
     ];
 
     public Database(PrimeTimeOptions options, ILogger<Database> logger)

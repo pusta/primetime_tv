@@ -7,12 +7,13 @@ namespace PrimeTime.Server.Guide;
 /// <summary>Picks a guide color that suits what a channel plays and stands apart from the others.</summary>
 public sealed class ChannelColors(ChannelStore channels, CatalogStore catalog)
 {
-    // In order around the color wheel, so neighboring entries look related.
+    // "Jewel" tones: every hue at the same OKLCH lightness (0.62) and chroma (0.15), so no channel
+    // looks louder than another. In order around the color wheel, so neighboring entries look related.
     private static readonly string[] Palette =
     [
-        "#e5484d", "#f2643d", "#f5892a", "#f0a92e", "#e9c53a", "#a3c93a",
-        "#4caf50", "#2fae7f", "#1fb0a6", "#22b1d1", "#3d9be9", "#4a7dea",
-        "#6a67e8", "#8e5be0", "#b14fd6", "#d64bb3", "#ea4f8f", "#e8476a",
+        "#d15c56", "#cf6139", "#c9690c", "#be7200", "#af7c00", "#4f9b3e",
+        "#0fa05c", "#00a278", "#00a19a", "#009bbe", "#008fd6", "#5283e0",
+        "#7679de", "#8e71d6", "#a269c9", "#b761b1", "#c65b93", "#cf5971",
     ];
 
     // Checked in order against the genre name, so "Sci-Fi & Fantasy" counts as sci-fi.
