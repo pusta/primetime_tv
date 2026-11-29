@@ -7,11 +7,14 @@ using PrimeTime.Server.Security;
 
 namespace PrimeTime.Server.Endpoints;
 
-public sealed record CredentialsRequest(string? Username, string? Password);
+/// <param name="Code">A code from the authenticator app, or a recovery code, once two-factor sign-in is on.</param>
+public sealed record CredentialsRequest(string? Username, string? Password, string? Code = null);
 
 public sealed record SetupRequest(string? Username, string? Password, string? SetupCode);
 
 public sealed record PasswordChangeRequest(string? CurrentPassword, string? NewPassword);
+
+public sealed record TwoFactorRequest(string? CurrentPassword, string? Code);
 
 public static class AuthEndpoints
 {
@@ -82,7 +85,8 @@ public static class AuthEndpoints
         }).RequireRateLimiting("auth");
 
         api.MapPost("/login", async (
-            CredentialsRequest body, HttpContext http, AdminUserStore users, SessionStore sessions, PrimeTimeOptions options) =>
+            CredentialsRequest body, HttpContext http, AdminUserStore users, SessionStore sessions, TwoFactor twoFactor,
+            PrimeTimeOptions options) =>
         {
             if (NeedsHttps(http, options) is { } https)
             {
@@ -96,8 +100,31 @@ public static class AuthEndpoints
                     statusCode: StatusCodes.Status401Unauthorized);
             }
 
+            int? recoveryCodesLeft = null;
+            if (twoFactor.IsEnabled(admin.Id))
+            {
+                // The password was right; now the second step. Nothing is signed in until the code is too.
+                if (string.IsNullOrWhiteSpace(body.Code))
+                {
+                    return Results.Ok(new { twoFactorRequired = true });
+                }
+
+                switch (twoFactor.Check(admin.Id, body.Code))
+                {
+                    case TwoFactorCheck.Locked:
+                        return Results.Json(new { error = "Too many wrong codes. Wait a few minutes and try again." },
+                            statusCode: StatusCodes.Status429TooManyRequests);
+                    case TwoFactorCheck.Wrong:
+                        return Results.Json(new { error = "That code isn't right." },
+                            statusCode: StatusCodes.Status401Unauthorized);
+                    case TwoFactorCheck.RecoveryCode:
+                        recoveryCodesLeft = twoFactor.RecoveryCodesLeft(admin.Id);
+                        break;
+                }
+            }
+
             await SignInAsync(http, admin, sessions);
-            return Results.Ok(new { username = admin.Username });
+            return Results.Ok(new { username = admin.Username, recoveryCodesLeft });
         }).RequireRateLimiting("auth");
 
         api.MapPost("/logout", async (
@@ -136,7 +163,96 @@ public static class AuthEndpoints
             await playback.StopOwnedAsync(owner => owner.AdminId == adminId && owner.WebSessionId != current, ct);
             return Results.NoContent();
         }).RequireAuthorization().RequireRateLimiting("auth");
+
+        MapTwoFactor(api);
     }
+
+    /// <summary>Settings -> Account -> Two-factor sign-in. Every change needs the password again.</summary>
+    private static void MapTwoFactor(RouteGroupBuilder api)
+    {
+        var account = api.MapGroup("/account/2fa").RequireAuthorization();
+
+        account.MapGet("/", (HttpContext http, TwoFactor twoFactor) =>
+        {
+            var adminId = AdminId(http);
+            var enabled = twoFactor.IsEnabled(adminId);
+            return Results.Ok(new { enabled, recoveryCodesLeft = enabled ? twoFactor.RecoveryCodesLeft(adminId) : 0 });
+        });
+
+        // A new secret, shown as a QR code. Nothing changes until a code from it is entered.
+        account.MapPost("/setup", (TwoFactorRequest body, HttpContext http, AdminUserStore users, TwoFactor twoFactor) =>
+        {
+            var adminId = AdminId(http);
+            if (!users.VerifyPassword(adminId, body.CurrentPassword ?? ""))
+            {
+                return Error("Your password isn't right.");
+            }
+
+            if (twoFactor.IsEnabled(adminId))
+            {
+                return Error("Two-factor sign-in is already on.");
+            }
+
+            var setup = twoFactor.StartSetup(adminId, http.User.Identity?.Name ?? "admin");
+            var qr = QrCode.Encode(setup.SetupUri);
+            return Results.Ok(new
+            {
+                key = setup.TypedKey,
+                uri = setup.SetupUri,
+                qr = new { size = qr.Size, path = qr.ToSvgPath() },
+            });
+        }).RequireRateLimiting("auth");
+
+        // Turning it on signs out every other browser, since they signed in without a code.
+        account.MapPost("/enable", (TwoFactorRequest body, HttpContext http, TwoFactor twoFactor, SessionStore sessions) =>
+        {
+            var adminId = AdminId(http);
+            if (twoFactor.FinishSetup(adminId, body.Code ?? "") is not { } codes)
+            {
+                return Error("That code isn't right. Check the time on your phone, or scan the QR code again.");
+            }
+
+            sessions.DeleteOthers(adminId, http.User.FindFirstValue(SessionStore.ClaimType)!);
+            return Results.Ok(new { recoveryCodes = codes });
+        }).RequireRateLimiting("auth");
+
+        account.MapPost("/recovery-codes", (TwoFactorRequest body, HttpContext http, AdminUserStore users, TwoFactor twoFactor) =>
+            ConfirmTwoFactor(body, http, users, twoFactor) is { } refused
+                ? refused
+                : Results.Ok(new { recoveryCodes = twoFactor.RenewRecoveryCodes(AdminId(http)) }))
+            .RequireRateLimiting("auth");
+
+        account.MapPost("/disable", (TwoFactorRequest body, HttpContext http, AdminUserStore users, TwoFactor twoFactor) =>
+        {
+            if (ConfirmTwoFactor(body, http, users, twoFactor) is { } refused)
+            {
+                return refused;
+            }
+
+            twoFactor.Disable(AdminId(http));
+            return Results.NoContent();
+        }).RequireRateLimiting("auth");
+    }
+
+    /// <summary>Null if the password and a code (or a recovery code) are both right; otherwise why not.</summary>
+    private static IResult? ConfirmTwoFactor(TwoFactorRequest body, HttpContext http, AdminUserStore users, TwoFactor twoFactor)
+    {
+        var adminId = AdminId(http);
+        if (!users.VerifyPassword(adminId, body.CurrentPassword ?? ""))
+        {
+            return Error("Your password isn't right.");
+        }
+
+        return twoFactor.Check(adminId, body.Code) switch
+        {
+            TwoFactorCheck.Locked => Results.Json(new { error = "Too many wrong codes. Wait a few minutes and try again." },
+                statusCode: StatusCodes.Status429TooManyRequests),
+            TwoFactorCheck.Wrong => Error("That code isn't right."),
+            _ => null,
+        };
+    }
+
+    private static long AdminId(HttpContext http) => long.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     private static Task SignInAsync(HttpContext http, AdminUser admin, SessionStore sessions)
     {

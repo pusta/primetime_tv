@@ -416,6 +416,16 @@ input[type="color"].color-input { width: 56px; height: 36px; padding: 2px; }
 .device-list small { display: block; color: var(--muted); }
 #link-view p { margin: 0 0 12px; }
 #link-confirm .actions { margin-top: 4px; }
+#login-code small { display: block; margin-top: 6px; font-weight: 400; color: var(--muted); }
+#twofa-card { margin-top: 16px; }
+#twofa-card form, #twofa-codes { margin-top: 12px; }
+.twofa-qr { width: 200px; max-width: 100%; margin: 0 0 12px; }
+.twofa-qr svg { display: block; width: 100%; height: auto; border-radius: 8px; }
+.twofa-key { margin: 0 0 12px; }
+.twofa-key summary { cursor: pointer; font-weight: 500; }
+.twofa-key code { word-break: break-all; font-size: 0.95rem; }
+.recovery-codes { columns: 2; gap: 24px; margin: 0 0 12px; padding-left: 1.6em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.recovery-codes li { padding: 2px 0; }
 .code-entry { display: flex; align-items: center; gap: 6px; margin-top: 6px; font: 600 1.25rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; }
 .code-entry input { width: 7ch; font: inherit; letter-spacing: inherit; text-transform: uppercase; }
 #link-rest small { display: block; margin-top: 6px; font-weight: 400; color: var(--muted); }

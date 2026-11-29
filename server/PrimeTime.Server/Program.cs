@@ -20,6 +20,13 @@ if (args.Length > 0 && args[0] == "healthcheck")
     return await HealthCheckCommand.RunAsync();
 }
 
+// `reset-password` and `reset-2fa`, run in the container, let a locked-out admin back in.
+if (args.Length > 0 && RecoveryCommands.Names.Contains(args[0]))
+{
+    return RecoveryCommands.Run(
+        args[0], PrimeTimeOptions.FromConfiguration(new ConfigurationBuilder().AddEnvironmentVariables().Build()));
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
@@ -38,6 +45,7 @@ builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<AdminUserStore>();
 builder.Services.AddSingleton<SetupCode>();
 builder.Services.AddSingleton<SessionStore>();
+builder.Services.AddSingleton<TwoFactor>();
 builder.Services.AddSingleton<DeviceStore>();
 builder.Services.AddSingleton<SettingsStore>();
 builder.Services.AddSingleton<JellyfinConnectionStore>();
