@@ -604,16 +604,32 @@ Linked apps aren't affected and stay signed in, but approving a new device needs
 so it's covered too. Each code works only once, and after five wrong codes PrimeTime stops checking
 them for five minutes.
 
-**Locked out?** If you've lost both your phone and your recovery codes, turn two-factor sign-in off
-from the server itself, then sign in with your password and set it up again:
+## Locked out?
+
+Two commands, run on the server, get you back in. Only someone who can run commands there can use
+them, just like reading the setup code from the log. They work while PrimeTime is running.
+
+**Forgot your password:**
+
+```bash
+docker compose exec primetime dotnet PrimeTime.Server.dll reset-password
+```
+
+It prints your username and a new random password, once, in your terminal only, never in
+PrimeTime's log. Sign in with it, then choose your own under *Settings → Account*. As with changing the
+password in Settings, every browser is signed out and every app has to be linked again.
+Two-factor sign-in stays on if it was.
+
+**Lost your phone and your recovery codes:**
 
 ```bash
 docker compose exec primetime dotnet PrimeTime.Server.dll reset-2fa
 ```
 
-(With `docker run`, use `docker exec primetime dotnet PrimeTime.Server.dll reset-2fa`.) It also signs
-every browser out. Only someone who can run commands on the server can do this, just like reading the
-setup code from the log.
+It turns two-factor sign-in off and signs out every browser. Sign in with your password, then set it
+up again. If you've lost both your password and your second factor, run both commands.
+
+With `docker run`, use `docker exec primetime` in place of `docker compose exec primetime`.
 
 ## Apps
 

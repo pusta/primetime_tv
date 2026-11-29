@@ -26,7 +26,7 @@ public sealed record TwoFactorSetup(byte[] Secret, string SetupUri, string Typed
 /// <summary>
 /// Two-factor sign-in with an authenticator app (TOTP), plus single-use recovery codes for when the phone
 /// is lost. The secret is encrypted with Data Protection, like the Jellyfin token, and recovery codes are
-/// stored as hashes. If both are lost, `reset-2fa` on the server turns it off (see <see cref="ResetCommand"/>).
+/// stored as hashes. If both are lost, `reset-2fa` on the server turns it off (see <see cref="RecoveryCommands"/>).
 /// </summary>
 public sealed class TwoFactor(Database database, IDataProtectionProvider protectionProvider, ILogger<TwoFactor> logger)
 {
@@ -224,49 +224,5 @@ public sealed class TwoFactor(Database database, IDataProtectionProvider protect
         }
 
         return command.ExecuteNonQuery();
-    }
-
-    /// <summary>
-    /// `PrimeTime.Server reset-2fa`: turns two-factor sign-in off and signs out every browser, for an admin who
-    /// lost both their phone and their recovery codes. Only someone who can run commands in the container can
-    /// use it, the same people who can read the setup code from the log.
-    /// </summary>
-    public static class ResetCommand
-    {
-        public static int Run(PrimeTimeOptions options)
-        {
-            if (!File.Exists(options.DatabasePath))
-            {
-                Console.Error.WriteLine($"No PrimeTime database at {options.DatabasePath}.");
-                return 1;
-            }
-
-            var connectionString = new SqliteConnectionStringBuilder
-            {
-                DataSource = options.DatabasePath,
-                Mode = SqliteOpenMode.ReadWrite,
-                ForeignKeys = true,
-            }.ToString();
-            using var connection = new SqliteConnection(connectionString);
-            connection.Open();
-            using var tx = connection.BeginTransaction();
-            try
-            {
-                Execute(connection, tx, "UPDATE admin_users SET totp_secret = NULL, totp_last_step = 0;");
-                Execute(connection, tx, "DELETE FROM recovery_codes;");
-                Execute(connection, tx, "DELETE FROM sessions;");
-            }
-            catch (SqliteException ex)
-            {
-                Console.Error.WriteLine($"Couldn't turn off two-factor sign-in: {ex.Message}");
-                Console.Error.WriteLine("Start this version of PrimeTime once first, so it can update its database.");
-                return 1;
-            }
-
-            tx.Commit();
-            Console.WriteLine("Two-factor sign-in is off, and every browser has been signed out.");
-            Console.WriteLine("Sign in with your username and password, then turn it on again under Settings → Account.");
-            return 0;
-        }
     }
 }

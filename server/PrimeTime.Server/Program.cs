@@ -20,11 +20,11 @@ if (args.Length > 0 && args[0] == "healthcheck")
     return await HealthCheckCommand.RunAsync();
 }
 
-// `PrimeTime.Server reset-2fa`, run in the container, turns two-factor sign-in off for an admin who's locked out.
-if (args.Length > 0 && args[0] == "reset-2fa")
+// `reset-password` and `reset-2fa`, run in the container, let a locked-out admin back in.
+if (args.Length > 0 && RecoveryCommands.Names.Contains(args[0]))
 {
-    return TwoFactor.ResetCommand.Run(
-        PrimeTimeOptions.FromConfiguration(new ConfigurationBuilder().AddEnvironmentVariables().Build()));
+    return RecoveryCommands.Run(
+        args[0], PrimeTimeOptions.FromConfiguration(new ConfigurationBuilder().AddEnvironmentVariables().Build()));
 }
 
 var builder = WebApplication.CreateBuilder(args);
