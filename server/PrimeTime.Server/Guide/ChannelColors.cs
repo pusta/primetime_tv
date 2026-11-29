@@ -20,7 +20,7 @@ public sealed class ChannelColors(ChannelStore channels, CatalogStore catalog)
     private static readonly (string Keyword, int Slot)[] GenreSlots =
     [
         ("horror", 0), ("thriller", 17), ("action", 1), ("western", 2), ("adventure", 3), ("game", 3),
-        ("comedy", 4), ("war", 5), ("kids", 5), ("children", 5), ("animation", 5), ("anime", 5),
+        ("comedy", 4), ("war", 2), ("kids", 5), ("children", 5), ("animation", 5), ("anime", 5),
         ("sport", 6), ("family", 7), ("documentary", 8), ("history", 8), ("biography", 8),
         ("sci-fi", 9), ("science fiction", 9), ("talk", 10), ("news", 11), ("crime", 11),
         ("mystery", 12), ("fantasy", 13), ("drama", 14), ("music", 15), ("reality", 15),
