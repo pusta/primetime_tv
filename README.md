@@ -155,6 +155,188 @@ docker compose start
 
 The backup holds the encryption keys alongside the database, so store it as carefully as a password.
 
+### HTTPS with Caddy
+
+PrimeTime serves plain HTTP. For HTTPS, run [Caddy](https://caddyserver.com) in front of it. Caddy
+gets and renews the certificate, and passes requests on to PrimeTime over a private Docker network.
+There are three ways to set it up:
+
+| Setup | Reachable from | Certificate | Apple TV app |
+| --- | --- | --- | --- |
+| [Home only, with your own domain](#home-only-with-your-own-domain) | Your network (and VPN) | Let's Encrypt, using a DNS challenge; no ports opened | Works |
+| [Home only, without a domain](#home-only-without-a-domain) | Your network (and VPN) | Caddy's own; each device must trust it | Doesn't work |
+| [Reachable from the internet](#reachable-from-the-internet) | Anywhere | Let's Encrypt | Works |
+
+#### The compose file
+
+All three use this `docker-compose.yml` in place of the one from Option 1. It runs Caddy and
+PrimeTime together, and doesn't publish PrimeTime's port, so Caddy is the only way in. Keep it in
+the same folder and the existing `primetime-data` volume carries over. It sets PrimeTime's options
+directly, so `.env` no longer applies.
+
+```yaml
+services:
+  primetime:
+    image: ghcr.io/pusta/primetime_tv:latest
+    container_name: primetime
+    restart: unless-stopped
+    # No ports: only Caddy can reach PrimeTime.
+    environment:
+      TZ: America/New_York
+      PRIMETIME_PUBLIC_URL: https://primetime.example.com
+      PRIMETIME_TRUSTED_PROXIES: 172.30.0.2
+    volumes:
+      - primetime-data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - proxy
+
+  caddy:
+    image: caddy:2
+    container_name: caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      proxy:
+        ipv4_address: 172.30.0.2
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  primetime-data:
+  caddy-data:
+  caddy-config:
+```
+
+- `PRIMETIME_PUBLIC_URL` is the HTTPS address. Sign-in QR codes point here, and with `https://`
+  signing in only works over HTTPS.
+- `PRIMETIME_TRUSTED_PROXIES` is Caddy's fixed address on the `proxy` network, so PrimeTime trusts
+  its `X-Forwarded-*` headers about the real client and HTTPS, and no other container's.
+- If Jellyfin is in the same compose file (Option 3), keep it off the `proxy` network.
+
+Then add a `Caddyfile` next to the compose file, as one of the setups below describes.
+
+#### Home only, with your own domain
+
+You get a real certificate that every device trusts, including the Apple TV, with nothing open to the
+internet. Caddy proves you own the domain through your DNS provider instead of an open port. You need
+a domain whose DNS is at a provider with a [Caddy DNS plugin](https://github.com/caddy-dns), and an
+API token for it that can edit DNS records. Cloudflare is used here.
+
+1. Point a name such as `primetime.home.example.com` at the machine's **local** address, for example
+   `192.168.1.20`. Use your DNS provider, or your router, Pi-hole or AdGuard Home.
+2. The standard Caddy image has no DNS plugins, so build one. Save this as `Dockerfile.caddy`:
+
+   ```dockerfile
+   FROM caddy:2-builder AS builder
+   RUN xcaddy build --with github.com/caddy-dns/cloudflare
+
+   FROM caddy:2
+   COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+   ```
+
+   In the compose file's `caddy` service, replace `image: caddy:2` with:
+
+   ```yaml
+       build:
+         context: .
+         dockerfile: Dockerfile.caddy
+       environment:
+         CLOUDFLARE_API_TOKEN: your-token-here
+   ```
+
+3. Write the `Caddyfile`:
+
+   ```
+   primetime.home.example.com {
+       tls {
+           dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+       }
+       reverse_proxy primetime:8080
+       header Strict-Transport-Security "max-age=31536000"
+   }
+   ```
+
+4. Set `PRIMETIME_PUBLIC_URL` to `https://primetime.home.example.com` and start it with
+   `docker compose up -d --build`. Don't forward any ports on your router.
+
+Some routers drop DNS answers that point to a local address, as protection against DNS rebinding. If
+the name doesn't resolve at home, allow the domain in the router's settings, or add the record in the
+router or Pi-hole instead.
+
+#### Home only, without a domain
+
+Caddy can issue its own certificates, with no domain and no internet access. Each device then has to
+trust Caddy's root certificate. Browsers, Macs, iPhones and iPads can; an Apple TV can't without
+device-management tools, so use the setup above for the Apple TV app.
+
+1. Point a name such as `primetime.home.arpa` at the machine's local address in your router,
+   Pi-hole or AdGuard Home.
+2. Write the `Caddyfile`:
+
+   ```
+   primetime.home.arpa {
+       tls internal
+       reverse_proxy primetime:8080
+       header Strict-Transport-Security "max-age=31536000"
+   }
+   ```
+
+3. Set `PRIMETIME_PUBLIC_URL` to `https://primetime.home.arpa` and run `docker compose up -d`.
+4. Copy out the root certificate:
+
+   ```bash
+   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
+   ```
+
+5. Trust it on each device:
+   - **macOS:** add it to Keychain Access, then set *Trust → When using this certificate* to
+     *Always Trust*.
+   - **iPhone and iPad:** open the file, install it under *Settings → General → VPN & Device
+     Management*, then turn it on under *Settings → General → About → Certificate Trust Settings*.
+   - **Windows:** *Install Certificate → Local Machine → Trusted Root Certification Authorities*.
+   - **Firefox:** *Settings → Privacy & Security → Certificates → View Certificates → Authorities →
+     Import*.
+
+Caddy's signing key stays in the `caddy-data` volume. Anything that could use it could pose as any
+website to devices that trust this certificate, so back the volume up as carefully as a password.
+
+#### Reachable from the internet
+
+Caddy gets a Let's Encrypt certificate and renews it automatically. Work through
+[the checklist](#before-exposing-it-to-the-internet) as well.
+
+1. **Create the admin account first**, with the Option 1 install while PrimeTime is still only
+   reachable at home. Caddy can't get a certificate until the ports below are open, and with an
+   `https://` public URL the admin account can only be created over HTTPS.
+2. Point `primetime.example.com` at your home's **public** IP address. If it changes, use dynamic DNS.
+3. Write the `Caddyfile`:
+
+   ```
+   primetime.example.com {
+       reverse_proxy primetime:8080
+       header Strict-Transport-Security "max-age=31536000"
+   }
+   ```
+
+4. Set `PRIMETIME_PUBLIC_URL` to `https://primetime.example.com` and run `docker compose up -d`.
+5. Forward ports 80 and 443 on your router to this machine. Caddy uses port 80 to prove the domain to
+   Let's Encrypt and to redirect to HTTPS. Never forward 8080.
+
+Most routers loop `primetime.example.com` back into your network for devices at home. If yours
+doesn't, add a local DNS record for it that points at the machine's local address.
+
 ### Reaching it from outside your home
 
 PrimeTime serves plain HTTP and is built for your home network. To use it away from home:
@@ -162,8 +344,10 @@ PrimeTime serves plain HTTP and is built for your home network. To use it away f
 - **A VPN** (such as Tailscale or WireGuard) is the safest way. Nothing is exposed to the internet,
   and everything works as it does at home. No changes to PrimeTime are needed.
 - **A reverse proxy** that adds HTTPS (Caddy, nginx, Traefik and so on) makes it reachable at an
-  address like `https://primetime.example.com`. Pick the setup below that matches where the proxy
-  runs, then work through [the checklist](#before-exposing-it-to-the-internet).
+  address like `https://primetime.example.com`. For a complete Caddy setup in Docker, see
+  [HTTPS with Caddy](#reachable-from-the-internet). For other proxies, pick the setup below that
+  matches where the proxy runs. Either way, work through
+  [the checklist](#before-exposing-it-to-the-internet).
 
 Whichever you choose, **create the admin account first**, while PrimeTime is only reachable at home.
 
@@ -210,45 +394,10 @@ primetime.example.com {
 
 #### Proxy in Docker
 
-The proxy runs in its own container. Put PrimeTime on a network shared only with the proxy, and
-don't publish PrimeTime's port at all. For example, Caddy in the same compose file:
-
-```yaml
-services:
-  primetime:
-    # ...as in docker-compose.yml, but delete the ports: section...
-    environment:
-      PRIMETIME_PUBLIC_URL: https://primetime.example.com
-      PRIMETIME_TRUSTED_PROXIES: 172.30.0.2
-    networks:
-      proxy:
-
-  caddy:
-    image: caddy:2
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
-      - caddy-data:/data
-    networks:
-      proxy:
-        ipv4_address: 172.30.0.2
-
-networks:
-  proxy:
-    ipam:
-      config:
-        - subnet: 172.30.0.0/24
-
-volumes:
-  caddy-data:
-```
-
-Giving Caddy a fixed address lets `PRIMETIME_TRUSTED_PROXIES` name exactly that one container. In
-the Caddyfile, point it at `reverse_proxy primetime:8080`. If PrimeTime and Jellyfin share a compose
-file (Option 3), keep Jellyfin off the `proxy` network.
+The proxy runs in its own container. Put PrimeTime on a network shared only with the proxy, give the
+proxy a fixed address there for `PRIMETIME_TRUSTED_PROXIES`, and don't publish PrimeTime's port at
+all. [HTTPS with Caddy](#the-compose-file) has a complete compose file that does this. The same
+layout works with nginx or Traefik in place of Caddy.
 
 #### Proxy on another machine
 
