@@ -20,6 +20,13 @@ if (args.Length > 0 && args[0] == "healthcheck")
     return await HealthCheckCommand.RunAsync();
 }
 
+// `PrimeTime.Server reset-2fa`, run in the container, turns two-factor sign-in off for an admin who's locked out.
+if (args.Length > 0 && args[0] == "reset-2fa")
+{
+    return TwoFactor.ResetCommand.Run(
+        PrimeTimeOptions.FromConfiguration(new ConfigurationBuilder().AddEnvironmentVariables().Build()));
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
@@ -38,6 +45,7 @@ builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<AdminUserStore>();
 builder.Services.AddSingleton<SetupCode>();
 builder.Services.AddSingleton<SessionStore>();
+builder.Services.AddSingleton<TwoFactor>();
 builder.Services.AddSingleton<DeviceStore>();
 builder.Services.AddSingleton<SettingsStore>();
 builder.Services.AddSingleton<JellyfinConnectionStore>();

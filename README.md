@@ -428,9 +428,9 @@ This lasts until the next reboot; save it with your distribution's tool (such as
 - **Finish setup first.** Create the admin account before the server is reachable from outside.
 - **Turn on HSTS** at the proxy once HTTPS works (the Caddyfile above does), so browsers never fall
   back to HTTP.
-- **Use a long, unique admin password.** The admin login has no second factor, so consider keeping
-  the web UI behind your VPN or an authentication gateway, and only exposing what the apps use
-  (`/api/app/v1/`).
+- **Use a long, unique admin password, and turn on [two-factor sign-in](#two-factor-sign-in).**
+  For more protection still, keep the web UI behind your VPN or an authentication gateway, and only
+  expose what the apps use (`/api/app/v1/`).
 - **Keep the proxy's logs private.** Playback addresses in them work as passwords for as long as the
   stream lasts.
 
@@ -585,6 +585,35 @@ let go. **Stop** ends a stream, and the viewer's player says it was stopped inst
 
 Below that are the last 10 streams that finished, with how long they ran and how they ended. Each
 program is its own stream, so watching a channel through several programs adds several entries.
+
+## Two-factor sign-in
+
+Under *Settings → Account*, you can make signing in on the website ask for a six-digit code from an
+authenticator app (1Password, Google Authenticator, Microsoft Authenticator and so on) as well as
+your password. It works over plain HTTP and with an IP address, so it doesn't depend on how you
+reach PrimeTime.
+
+1. Choose **Set up** and enter your password.
+2. Scan the QR code with your authenticator app, or type in the key shown under *Can't scan it?*.
+3. Enter the code the app shows. Two-factor sign-in is now on, and other browsers are signed out.
+4. Save the ten **recovery codes** somewhere safe, such as your password manager. Each one signs you
+   in once if you lose your phone, and they aren't shown again. You can make a new set at any time,
+   which cancels the old one.
+
+Linked apps aren't affected and stay signed in, but approving a new device needs a website sign-in,
+so it's covered too. Each code works only once, and after five wrong codes PrimeTime stops checking
+them for five minutes.
+
+**Locked out?** If you've lost both your phone and your recovery codes, turn two-factor sign-in off
+from the server itself, then sign in with your password and set it up again:
+
+```bash
+docker compose exec primetime dotnet PrimeTime.Server.dll reset-2fa
+```
+
+(With `docker run`, use `docker exec primetime dotnet PrimeTime.Server.dll reset-2fa`.) It also signs
+every browser out. Only someone who can run commands on the server can do this, just like reading the
+setup code from the log.
 
 ## Apps
 

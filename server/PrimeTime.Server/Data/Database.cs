@@ -302,6 +302,20 @@ public sealed class Database
         """
         UPDATE channels SET color = NULL WHERE color_custom = 0;
         """,
+
+        // 16: Two-factor sign-in. The authenticator secret is encrypted with Data Protection; the last
+        // step a code was accepted for stops a code being used twice. Recovery codes are stored hashed
+        // and deleted once used.
+        """
+        ALTER TABLE admin_users ADD COLUMN totp_secret TEXT;
+        ALTER TABLE admin_users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0;
+
+        CREATE TABLE recovery_codes (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            admin_id  INTEGER NOT NULL REFERENCES admin_users (id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL UNIQUE
+        );
+        """,
     ];
 
     public Database(PrimeTimeOptions options, ILogger<Database> logger)

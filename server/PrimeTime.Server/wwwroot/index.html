@@ -50,6 +50,10 @@
       <form id="login-form" autocomplete="on">
         <label>Username <input name="username" autocomplete="username" required></label>
         <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <label id="login-code" hidden>Code
+          <input name="code" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="16">
+          <small>From your authenticator app, or one of your recovery codes.</small>
+        </label>
         <p class="error" role="alert" hidden></p>
         <button type="submit">Sign in</button>
       </form>
@@ -488,6 +492,59 @@
               <p class="success" role="status" hidden></p>
               <div class="actions"><button type="submit">Change password</button></div>
             </form>
+
+            <section class="card" id="twofa-card">
+              <div class="card-head">
+                <h2>Two-factor sign-in</h2>
+                <span class="badge" id="twofa-badge">Off</span>
+              </div>
+              <p class="hint" id="twofa-summary"></p>
+
+              <form id="twofa-start" autocomplete="off" hidden>
+                <label>Current password <input name="currentPassword" type="password" autocomplete="current-password" required></label>
+                <p class="error" role="alert" hidden></p>
+                <div class="actions"><button type="submit">Set up</button></div>
+              </form>
+
+              <form id="twofa-scan" autocomplete="off" hidden>
+                <p>Scan this with an authenticator app, such as 1Password, Google Authenticator or Microsoft Authenticator.</p>
+                <div class="twofa-qr" id="twofa-qr" role="img" aria-label="QR code for your authenticator app"></div>
+                <details class="twofa-key">
+                  <summary>Can't scan it?</summary>
+                  <p>Add an account in the app by hand, and enter this key: <code id="twofa-key"></code></p>
+                </details>
+                <label>Then enter the code the app shows
+                  <input name="code" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="7" required>
+                </label>
+                <p class="error" role="alert" hidden></p>
+                <div class="actions">
+                  <button type="submit">Turn on</button>
+                  <button type="button" class="secondary" id="twofa-cancel">Cancel</button>
+                </div>
+              </form>
+
+              <div id="twofa-codes" hidden>
+                <p>Save these recovery codes somewhere safe, such as your password manager. If you lose your phone, each one signs you in once. They won't be shown again.</p>
+                <ol class="recovery-codes" id="twofa-code-list"></ol>
+                <div class="actions">
+                  <button type="button" class="secondary" id="twofa-copy">Copy</button>
+                  <button type="button" class="secondary" id="twofa-download">Download</button>
+                  <button type="button" id="twofa-done">I've saved them</button>
+                </div>
+              </div>
+
+              <form id="twofa-manage" autocomplete="off" hidden>
+                <label>Current password <input name="currentPassword" type="password" autocomplete="current-password" required></label>
+                <label>Code from your authenticator app, or a recovery code
+                  <input name="code" autocomplete="one-time-code" spellcheck="false" maxlength="16" required>
+                </label>
+                <p class="error" role="alert" hidden></p>
+                <div class="actions">
+                  <button type="submit" class="secondary" data-action="recovery-codes">New recovery codes</button>
+                  <button type="submit" class="danger link" data-action="disable">Turn off</button>
+                </div>
+              </form>
+            </section>
           </div>
           <div id="settings-tasks" hidden>
             <h2 class="section-title">Scheduled Tasks</h2>

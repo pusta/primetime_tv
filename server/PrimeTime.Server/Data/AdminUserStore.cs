@@ -56,6 +56,16 @@ public sealed class AdminUserStore(Database database)
             : null;
     }
 
+    /// <summary>Whether <paramref name="password"/> is this admin's password.</summary>
+    public bool VerifyPassword(long id, string password)
+    {
+        using var connection = database.Open();
+        using var read = connection.CreateCommand();
+        read.CommandText = "SELECT password_hash FROM admin_users WHERE id = $id;";
+        read.Parameters.AddWithValue("$id", id);
+        return read.ExecuteScalar() is string stored && PasswordHashing.Verify(password, stored);
+    }
+
     /// <summary>Sets a new password if the current one is right.</summary>
     public bool ChangePassword(long id, string currentPassword, string newPassword)
     {

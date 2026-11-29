@@ -37,7 +37,7 @@ async function api(method, path, body) {
     await route();
     throw new Error("Your session expired. Sign in again.");
   }
-  if (response.status === 429) throw new Error("Too many attempts. Wait a minute and try again.");
+  if (response.status === 429) throw new Error(data?.error ?? "Too many attempts. Wait a minute and try again.");
   if (!response.ok) throw new Error(data?.error ?? `Request failed (HTTP ${response.status}).`);
   return data;
 }
@@ -127,6 +127,7 @@ async function route() {
   } else {
     $("#password-form").reset();
     setMessage($("#password-form"), null);
+    await loadTwoFactor();
   }
 }
 
@@ -170,15 +171,182 @@ $("#setup-form").addEventListener("submit", async (event) => {
   }
 });
 
+// With two-factor sign-in on, the password comes first; then the same form asks for a code and sends both.
+function showLoginCode(shown) {
+  const label = $("#login-code");
+  label.hidden = !shown;
+  $("input", label).required = shown;
+  $("button", $("#login-form")).textContent = shown ? "Verify" : "Sign in";
+}
+
 $("#login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const { username, password } = Object.fromEntries(new FormData(form));
+  const { username, password, code } = Object.fromEntries(new FormData(form));
   try {
-    await busy([$("button", form)], () => api("POST", "/api/login", { username, password }));
+    const result = await busy([$("button", form)], () =>
+      api("POST", "/api/login", { username, password, code: $("#login-code").hidden ? null : code }));
+    if (result?.twoFactorRequired) {
+      setMessage(form, null);
+      showLoginCode(true);
+      $("input", $("#login-code")).focus();
+      return;
+    }
     form.reset();
+    showLoginCode(false);
     setMessage(form, null);
+    if (result?.recoveryCodesLeft != null) {
+      // Signed in with a recovery code: show how many are left where new ones can be made.
+      twoFactorNotice = result.recoveryCodesLeft;
+      location.hash = "#/settings/account";
+    }
     await route();
+  } catch (err) {
+    setMessage(form, "error", err.message);
+  }
+});
+
+// ---- Two-factor sign-in ---------------------------------------------------------
+
+// Recovery codes left, after signing in with one; shown once on the Account page.
+let twoFactorNotice = null;
+let twoFactorCodes = [];
+
+function showTwoFactorStep(step) {
+  for (const [id, name] of [["#twofa-start", "start"], ["#twofa-scan", "scan"], ["#twofa-codes", "codes"], ["#twofa-manage", "manage"]]) {
+    $(id).hidden = step !== name;
+    if (step !== name && $(id).tagName === "FORM") {
+      $(id).reset();
+      setMessage($(id), null);
+    }
+  }
+}
+
+async function loadTwoFactor() {
+  const status = await api("GET", "/api/account/2fa");
+  const badge = $("#twofa-badge");
+  badge.textContent = status.enabled ? "On" : "Off";
+  badge.classList.toggle("ok", status.enabled);
+  const left = status.recoveryCodesLeft;
+  let summary = status.enabled
+    ? `Signing in on the website needs a code from your authenticator app as well as your password. ${left} recovery ${left === 1 ? "code" : "codes"} left.`
+    : "Ask for a code from an authenticator app as well as your password when signing in on the website. Linked apps stay signed in.";
+  if (twoFactorNotice != null) {
+    summary = `You signed in with a recovery code, which can't be used again. ${twoFactorNotice} left. ` +
+      (twoFactorNotice <= 3 ? "Make new ones below, and set up your authenticator app again if you lost it." : "");
+    twoFactorNotice = null;
+  } else if (status.enabled && left <= 3) {
+    summary += " Make new ones soon.";
+  }
+  $("#twofa-summary").textContent = summary;
+  showTwoFactorStep(status.enabled ? "manage" : "start");
+}
+
+function drawQr(container, qr) {
+  // A quiet zone of four modules around the code, as scanners expect.
+  const svgNs = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNs, "svg");
+  svg.setAttribute("viewBox", `-4 -4 ${qr.size + 8} ${qr.size + 8}`);
+  svg.setAttribute("shape-rendering", "crispEdges");
+  const background = document.createElementNS(svgNs, "rect");
+  for (const [name, value] of [["x", -4], ["y", -4], ["width", qr.size + 8], ["height", qr.size + 8], ["fill", "#fff"]]) {
+    background.setAttribute(name, value);
+  }
+  const modules = document.createElementNS(svgNs, "path");
+  modules.setAttribute("d", qr.path);
+  modules.setAttribute("fill", "#000");
+  svg.append(background, modules);
+  container.replaceChildren(svg);
+}
+
+function showRecoveryCodes(codes) {
+  twoFactorCodes = codes;
+  $("#twofa-code-list").replaceChildren(...codes.map((code) => {
+    const item = document.createElement("li");
+    item.textContent = code;
+    return item;
+  }));
+  showTwoFactorStep("codes");
+}
+
+$("#twofa-start").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { currentPassword } = Object.fromEntries(new FormData(form));
+  try {
+    const setup = await busy([$("button", form)], () => api("POST", "/api/account/2fa/setup", { currentPassword }));
+    drawQr($("#twofa-qr"), setup.qr);
+    $("#twofa-key").textContent = setup.key;
+    showTwoFactorStep("scan");
+    $("input[name=code]", $("#twofa-scan")).focus();
+  } catch (err) {
+    setMessage(form, "error", err.message);
+  }
+});
+
+$("#twofa-scan").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { code } = Object.fromEntries(new FormData(form));
+  try {
+    const result = await busy([$("button", form)], () => api("POST", "/api/account/2fa/enable", { code }));
+    $("#twofa-qr").replaceChildren();
+    $("#twofa-key").textContent = "";
+    $("#twofa-badge").textContent = "On";
+    $("#twofa-badge").classList.add("ok");
+    $("#twofa-summary").textContent = "Two-factor sign-in is on. Other browsers have been signed out.";
+    showRecoveryCodes(result.recoveryCodes);
+  } catch (err) {
+    setMessage(form, "error", err.message);
+  }
+});
+
+$("#twofa-cancel").addEventListener("click", () => {
+  $("#twofa-qr").replaceChildren();
+  $("#twofa-key").textContent = "";
+  showTwoFactorStep("start");
+});
+
+$("#twofa-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(twoFactorCodes.join("\n"));
+    $("#twofa-copy").textContent = "Copied";
+  } catch {
+    $("#twofa-copy").textContent = "Couldn't copy";
+  }
+  setTimeout(() => { $("#twofa-copy").textContent = "Copy"; }, 2000);
+});
+
+$("#twofa-download").addEventListener("click", () => {
+  const text = `PrimeTime recovery codes (${location.host})\nEach code signs you in once.\n\n${twoFactorCodes.join("\n")}\n`;
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  link.download = "primetime-recovery-codes.txt";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
+$("#twofa-done").addEventListener("click", async () => {
+  twoFactorCodes = [];
+  $("#twofa-code-list").replaceChildren();
+  await loadTwoFactor();
+});
+
+$("#twofa-manage").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const action = event.submitter?.dataset.action ?? "recovery-codes";
+  if (action === "disable" && !confirm("Turn off two-factor sign-in? Signing in will only need your password.")) return;
+  const { currentPassword, code } = Object.fromEntries(new FormData(form));
+  try {
+    const result = await busy([...form.querySelectorAll("button")], () =>
+      api("POST", `/api/account/2fa/${action}`, { currentPassword, code }));
+    if (action === "disable") {
+      await loadTwoFactor();
+    } else {
+      $("#twofa-summary").textContent = "New recovery codes are ready. The old ones no longer work.";
+      showRecoveryCodes(result.recoveryCodes);
+    }
   } catch (err) {
     setMessage(form, "error", err.message);
   }
