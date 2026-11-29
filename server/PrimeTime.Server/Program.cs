@@ -64,6 +64,7 @@ builder.Services.AddSingleton<IScheduledTask, LibraryScanTask>();
 builder.Services.AddSingleton<IScheduledTask, GuideScheduleTask>();
 builder.Services.AddSingleton<TaskRunner>();
 builder.Services.AddHostedService<TaskSchedulerService>();
+builder.Services.AddHostedService<PlaybackSweeper>();
 
 builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

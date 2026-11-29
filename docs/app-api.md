@@ -170,9 +170,22 @@ time since you tuned in.
 **Next program:** when the program's `end` passes, stop and call `play` again. Each program has its own
 `playId`, so don't reuse an old one.
 
-**Stop:** `DELETE /play/{playId}` when leaving (no token needed), so Jellyfin stops encoding. A stream
-with no requests for 5 minutes is cleaned up automatically, and then returns `404`. A paused player
-should call `play` again when it resumes after that long.
+**Stop:** `DELETE /play/{playId}` with the app's token when leaving, so Jellyfin stops encoding. Only the
+app that started a stream can stop it; for another app's `playId` the call does nothing. The server still
+accepts a stop with no token for now, but a later release will answer it with `401`.
+
+**When a stream ends by itself:** its URLs return `404`, and video that is still downloading is cut off. That
+happens when:
+
+- nothing has asked for it for 5 minutes, such as during a long pause;
+- it runs well past its program: one program length after the program's `end`, and at least an hour;
+- its app is unlinked or signs out, or the admin changes the password (which also unlinks every app).
+
+After a pause or time-shift, call `play` again to join what's on now. If `play` then answers `401`, the
+app was unlinked: sign it out.
+
+Only the app that started a stream can use its `info` route; another app gets `404`. The stream's media
+URLs work without a token, but only for streams an app started, not the website's.
 
 **Stopped by an admin:** an admin can stop any stream under *Settings → Streams*. Its URLs then return
 `410 Gone` with `{"error": "stopped_by_admin"}` for an hour. Show a message and wait for the viewer to

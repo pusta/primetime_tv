@@ -16,6 +16,7 @@ public sealed class AppTokenHandler(
     public const string SchemeName = "AppToken";
     public const string PolicyName = "App";
     public const string DeviceClaim = "primetime:device";
+    public const string AdminClaim = "primetime:admin";
     public const string PlatformClaim = "primetime:platform";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -35,6 +36,7 @@ public sealed class AppTokenHandler(
         [
             new Claim(ClaimTypes.Name, device.Name),
             new Claim(DeviceClaim, device.Id.ToString()),
+            new Claim(AdminClaim, device.AdminId.ToString()),
         ];
         if (!string.IsNullOrWhiteSpace(device.Platform))
         {

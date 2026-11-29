@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 using PrimeTime.Server.Data;
 using PrimeTime.Server.Guide;
 using PrimeTime.Server.Jellyfin;
@@ -25,6 +26,12 @@ public static class AppApiEndpoints
     // Tall enough for a sharp poster on a 4K TV's guide header.
     private const int PosterHeight = 720;
     private const int MaxDeviceNameLength = 64;
+
+    /// <summary>
+    /// Whether stopping a stream needs the app's token. Off for now, so an app that sends only the stream's ID
+    /// keeps working for one more release; turn it on in the release after.
+    /// </summary>
+    private const bool RequireTokenToStop = false;
     private const int MaxPlatformLength = 32;
 
     public static void MapAppApiEndpoints(this WebApplication app)
@@ -100,9 +107,12 @@ public static class AppApiEndpoints
             deviceName = http.User.Identity!.Name,
         }));
 
-        signedIn.MapPost("/signout", (HttpContext http, DeviceStore devices) =>
+        signedIn.MapPost("/signout", async (
+            HttpContext http, DeviceStore devices, PlaybackService playback, CancellationToken ct) =>
         {
-            devices.Revoke(long.Parse(http.User.FindFirstValue(AppTokenHandler.DeviceClaim)!));
+            var deviceId = long.Parse(http.User.FindFirstValue(AppTokenHandler.DeviceClaim)!);
+            devices.Revoke(deviceId);
+            await playback.StopOwnedAsync(owner => owner.DeviceId == deviceId, ct);
             return Results.NoContent();
         });
 
@@ -198,7 +208,7 @@ public static class AppApiEndpoints
                     platform is null ? "PrimeTime app" : $"PrimeTime app on {platform}",
                     http.Connection.RemoteIpAddress?.ToString());
                 var (channel, start) = await playback.StartAsync(
-                    id, player.Value, body?.AudioStreamIndex, viewer, ct);
+                    id, player.Value, body?.AudioStreamIndex, viewer, StreamOwner.From(http.User)!, ct);
                 if (channel is null)
                 {
                     return Results.NotFound(new { error = "not_found" });
@@ -256,11 +266,12 @@ public static class AppApiEndpoints
             }
         });
 
-        signedIn.MapGet("/play/{playId}/info", async (string playId, PlaybackService playback, CancellationToken ct) =>
+        signedIn.MapGet("/play/{playId}/info", async (
+            string playId, HttpContext http, PlaybackService playback, CancellationToken ct) =>
         {
             try
             {
-                return await playback.GetInfoAsync(playId, ct) is { } info
+                return await playback.GetInfoAsync(playId, StreamOwner.From(http.User), ct) is { } info
                     ? Results.Ok(info)
                     : Results.NotFound(new { error = "not_found" });
             }
@@ -271,13 +282,34 @@ public static class AppApiEndpoints
             }
         });
 
-        // Video players can't always attach a header to every request, so these
-        // are protected by the long random ID in the URL, which only lasts while it's in use.
+        // Video players can't always attach a header to every request, so these are protected by the long
+        // random ID in the URL. It only works for an app's stream, and only until the stream ends: when it's
+        // stopped, unused for a while, well past its program, or its app is unlinked.
         open.MapGet("/play/{playId}/direct", PlaybackEndpoints.RelayDirectAsync);
-        open.MapGet("/play/{playId}/{**path}", PlaybackEndpoints.RelayStreamAsync);
-        open.MapDelete("/play/{playId}", async (string playId, PlaybackService playback, CancellationToken ct) =>
+        open.MapGet("/play/{playId}/{**path}", (
+                string playId, string path, HttpContext http, PlaybackSessions sessions,
+                JellyfinConnectionStore connections, SettingsStore settings, JellyfinClient client) =>
+            PlaybackEndpoints.RelayStreamAsync(playId, path, null, http, sessions, connections, settings, client));
+
+        // Only the app that started a stream can stop it. For now a stop with no token still works; see
+        // RequireTokenToStop.
+        open.MapDelete("/play/{playId}", async (
+            string playId, HttpContext http, PlaybackService playback, ILogger<PlaybackService> logger,
+            CancellationToken ct) =>
         {
-            await playback.StopAsync(playId, ct);
+            var auth = await http.AuthenticateAsync(AppTokenHandler.SchemeName);
+            if (auth.Failure is not null || (auth.None && RequireTokenToStop))
+            {
+                http.Response.Headers.WWWAuthenticate = "Bearer";
+                return Results.Unauthorized();
+            }
+
+            if (auth.None)
+            {
+                logger.LogDebug("An app stopped a stream without sending its token.");
+            }
+
+            await playback.StopAsync(playId, auth.Succeeded ? StreamOwner.From(auth.Principal) : null, ct);
             return Results.NoContent();
         });
     }

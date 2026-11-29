@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using PrimeTime.Server.Data;
+using PrimeTime.Server.Playback;
 using PrimeTime.Server.Security;
 
 namespace PrimeTime.Server.Endpoints;
@@ -99,20 +100,23 @@ public static class AuthEndpoints
             return Results.Ok(new { username = admin.Username });
         }).RequireRateLimiting("auth");
 
-        api.MapPost("/logout", async (HttpContext http, SessionStore sessions) =>
+        api.MapPost("/logout", async (
+            HttpContext http, SessionStore sessions, PlaybackService playback, CancellationToken ct) =>
         {
             if (http.User.FindFirstValue(SessionStore.ClaimType) is { } session)
             {
                 sessions.Delete(session);
+                await playback.StopOwnedAsync(owner => owner.WebSessionId == session, ct);
             }
 
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.NoContent();
         });
 
-        // Changing the password signs out every other device.
-        api.MapPost("/account/password", (
-            PasswordChangeRequest body, HttpContext http, AdminUserStore users, SessionStore sessions, DeviceStore devices) =>
+        // Changing the password signs out every other device, and stops what they're playing.
+        api.MapPost("/account/password", async (
+            PasswordChangeRequest body, HttpContext http, AdminUserStore users, SessionStore sessions, DeviceStore devices,
+            PlaybackService playback, CancellationToken ct) =>
         {
             var newPassword = body.NewPassword ?? "";
             if (newPassword.Length < MinPasswordLength)
@@ -126,8 +130,10 @@ public static class AuthEndpoints
                 return Error("Your current password isn't right.");
             }
 
-            sessions.DeleteOthers(adminId, http.User.FindFirstValue(SessionStore.ClaimType)!);
+            var current = http.User.FindFirstValue(SessionStore.ClaimType)!;
+            sessions.DeleteOthers(adminId, current);
             devices.RevokeAll(adminId);
+            await playback.StopOwnedAsync(owner => owner.AdminId == adminId && owner.WebSessionId != current, ct);
             return Results.NoContent();
         }).RequireAuthorization().RequireRateLimiting("auth");
     }
