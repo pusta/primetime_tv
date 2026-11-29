@@ -35,7 +35,8 @@ curl -fsSL https://raw.githubusercontent.com/pusta/primetime_tv/main/.env.exampl
 docker compose up -d
 ```
 
-Open `http://<this machine's address>:8080` and follow [First-time setup](#first-time-setup).
+Open `http://<this machine's address>:8080` and follow [First-time setup](#first-time-setup). You'll
+need the setup code PrimeTime writes to its log: `docker compose logs primetime`.
 
 Before you start, or any time after, edit `.env` to change the settings. The ones most worth setting:
 
@@ -156,39 +157,128 @@ The backup holds the encryption keys alongside the database, so store it as care
 
 ### Reaching it from outside your home
 
-PrimeTime serves plain HTTP. To use it away from home, the safest way is a VPN (such as Tailscale
-or WireGuard): nothing is exposed to the internet, and everything works as it does at home.
+PrimeTime serves plain HTTP and is built for your home network. To use it away from home:
 
-Otherwise, put it behind a reverse proxy that adds HTTPS:
+- **A VPN** (such as Tailscale or WireGuard) is the safest way. Nothing is exposed to the internet,
+  and everything works as it does at home. No changes to PrimeTime are needed.
+- **A reverse proxy** that adds HTTPS (Caddy, nginx, Traefik and so on) makes it reachable at an
+  address like `https://primetime.example.com`. Pick the setup below that matches where the proxy
+  runs, then work through [the checklist](#before-exposing-it-to-the-internet).
 
-1. Point the proxy at PrimeTime's port. For example, with Caddy:
+Whichever you choose, **create the admin account first**, while PrimeTime is only reachable at home.
 
-   ```
-   primetime.example.com {
-       reverse_proxy 127.0.0.1:8080
-   }
-   ```
+Every proxy setup uses these settings in `.env`:
 
-2. Set `PRIMETIME_TRUSTED_PROXIES` to the proxy's IP address (or its Docker network's range, such as
-   `172.18.0.0/16`, if the proxy runs in Docker), so PrimeTime trusts its `X-Forwarded-*` headers.
-   Keep it as narrow as you can: any address in it can claim to be any client.
-3. Set `PRIMETIME_PUBLIC_URL` to the HTTPS address, for example `https://primetime.example.com`.
-   Sign-in cookies are then only ever sent over HTTPS, so signing in over plain HTTP stops working
-   (except from the machine itself, at `http://localhost:8080`).
+- `PRIMETIME_PUBLIC_URL`: the HTTPS address, for example `https://primetime.example.com`. Sign-in
+  QR codes point here, and sign-in cookies are then only ever sent over HTTPS: signing in at
+  `http://<address>:8080` stops working.
+- `PRIMETIME_TRUSTED_PROXIES`: the address PrimeTime sees the proxy's connections come from, so it
+  believes the proxy's `X-Forwarded-*` headers about the real client and HTTPS. Keep it as narrow as
+  you can: any address in it can claim to be any client.
+- `PRIMETIME_BIND_ADDRESS`: which of the machine's addresses PrimeTime's port listens on.
 
 Video passes through the proxy too, so make sure it doesn't buffer or time out long responses.
 
+#### Proxy on the same machine
+
+The proxy runs directly on the machine that runs PrimeTime's container. Make PrimeTime's port
+answer only the machine itself:
+
+```bash
+# .env
+PRIMETIME_BIND_ADDRESS=127.0.0.1
+PRIMETIME_PUBLIC_URL=https://primetime.example.com
+PRIMETIME_TRUSTED_PROXIES=172.18.0.1
+```
+
+Docker passes the proxy's connections on from its network's gateway, not from `127.0.0.1`, so
+`PRIMETIME_TRUSTED_PROXIES` is that gateway. Find yours after starting PrimeTime once (the network
+is named after the folder the compose file is in):
+
+```bash
+docker network inspect primetime_default --format '{{(index .IPAM.Config 0).Gateway}}'
+```
+
+A Caddyfile for it:
+
+```
+primetime.example.com {
+    reverse_proxy 127.0.0.1:8080
+    header Strict-Transport-Security "max-age=31536000"
+}
+```
+
+#### Proxy in Docker
+
+The proxy runs in its own container. Put PrimeTime on a network shared only with the proxy, and
+don't publish PrimeTime's port at all. For example, Caddy in the same compose file:
+
+```yaml
+services:
+  primetime:
+    # ...as in docker-compose.yml, but delete the ports: section...
+    environment:
+      PRIMETIME_PUBLIC_URL: https://primetime.example.com
+      PRIMETIME_TRUSTED_PROXIES: 172.30.0.2
+    networks:
+      proxy:
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy-data:/data
+    networks:
+      proxy:
+        ipv4_address: 172.30.0.2
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy-data:
+```
+
+Giving Caddy a fixed address lets `PRIMETIME_TRUSTED_PROXIES` name exactly that one container. In
+the Caddyfile, point it at `reverse_proxy primetime:8080`. If PrimeTime and Jellyfin share a compose
+file (Option 3), keep Jellyfin off the `proxy` network.
+
+#### Proxy on another machine
+
+The proxy runs on a different machine on your network, say `192.168.1.5`. PrimeTime's port has to
+stay open to the network, so it can only be limited by a firewall:
+
+```bash
+# .env
+PRIMETIME_PUBLIC_URL=https://primetime.example.com
+PRIMETIME_TRUSTED_PROXIES=192.168.1.5
+```
+
+Only forward the proxy's port (443) on your router, never 8080. To stop other machines at home
+from reaching PrimeTime directly, allow only the proxy. Docker's published ports skip `ufw` and
+`firewalld` rules, so the rule belongs in Docker's own `DOCKER-USER` chain:
+
+```bash
+sudo iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 8080 ! -s 192.168.1.5 -j DROP
+```
+
+This lasts until the next reboot; save it with your distribution's tool (such as
+`netfilter-persistent save`).
+
 #### Before exposing it to the internet
 
-The proxy only protects PrimeTime if it's the only way in. Before opening a port on your router:
-
-- **Close the direct port.** With the proxy on the same machine, set `PRIMETIME_BIND_ADDRESS=127.0.0.1`
-  so PrimeTime's port only answers the machine itself. With the proxy in Docker, put both on one
-  Docker network, point the proxy at `primetime:8080`, and remove the `ports:` section. With the
-  proxy on another machine, firewall PrimeTime's port so only the proxy can reach it.
+- **Close the direct port.** The proxy only protects PrimeTime if it's the only way in: use one of
+  the setups above, and never forward port 8080 on your router.
 - **Finish setup first.** Create the admin account before the server is reachable from outside.
-- **Turn on HSTS** at the proxy once HTTPS works (Caddy: `header Strict-Transport-Security "max-age=31536000"`),
-  so browsers never fall back to HTTP.
+- **Turn on HSTS** at the proxy once HTTPS works (the Caddyfile above does), so browsers never fall
+  back to HTTP.
 - **Use a long, unique admin password.** The admin login has no second factor, so consider keeping
   the web UI behind your VPN or an authentication gateway, and only exposing what the apps use
   (`/api/app/v1/`).
@@ -202,6 +292,8 @@ Then check from outside your network (for example, from a phone on mobile data):
 3. In the browser's developer tools, the `primetime.auth` cookie is marked `Secure`, `HttpOnly`
    and `SameSite=Strict`.
 4. *Settings → Streams* shows your phone's real address, not the proxy's, while you watch something.
+   If it shows the proxy's, `PRIMETIME_TRUSTED_PROXIES` doesn't match where the proxy's connections
+   come from: the log warns about this once, with the address it saw.
 
 ### Useful commands
 
