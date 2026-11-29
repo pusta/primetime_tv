@@ -173,40 +173,7 @@ public static class AppApiEndpoints
 
         // A movie's or show's poster, from Jellyfin. Only items in the index can be asked for, so an
         // app token can't fetch arbitrary images from the Jellyfin server.
-        signedIn.MapGet("/images/{itemId}", async (
-            string itemId, HttpContext http, MediaIndexStore index, JellyfinConnectionStore connections,
-            SettingsStore settings, JellyfinClient client) =>
-        {
-            if (!index.HasMovieOrShow(itemId) || connections.Get() is not { } connection)
-            {
-                return Results.NotFound(new { error = "not_found" });
-            }
-
-            var ct = http.RequestAborted;
-            try
-            {
-                using var upstream = await client.OpenPrimaryImageAsync(
-                    connection.BaseUrl, settings.GetOrCreateDeviceId(), connection.Token, itemId, PosterHeight, ct);
-                if (upstream.StatusCode == System.Net.HttpStatusCode.NotFound)
-                {
-                    return Results.NotFound(new { error = "no_image" });
-                }
-
-                if (!upstream.IsSuccessStatusCode)
-                {
-                    return Results.StatusCode(StatusCodes.Status502BadGateway);
-                }
-
-                var bytes = await upstream.Content.ReadAsByteArrayAsync(ct);
-                // Posters rarely change, and a new one only shows up a day late at worst.
-                http.Response.Headers.CacheControl = "private, max-age=86400";
-                return Results.File(bytes, upstream.Content.Headers.ContentType?.ToString() ?? "image/jpeg");
-            }
-            catch (JellyfinException)
-            {
-                return Results.StatusCode(StatusCodes.Status502BadGateway);
-            }
-        });
+        signedIn.MapGet("/images/{itemId}", RelayPosterAsync);
 
         signedIn.MapPost("/channels/{id:long}/play", async (
             long id, AppPlayRequest? body, HttpContext http, PlaybackService playback, CancellationToken ct) =>
@@ -316,10 +283,52 @@ public static class AppApiEndpoints
     }
 
     /// <summary>The poster to show for a program: the movie's own, or for an episode, its show's.</summary>
-    private static string? ImageUrl(ScheduleEntry entry)
+    private static string? ImageUrl(ScheduleEntry entry) => PosterUrl(entry, $"{Prefix}/images");
+
+    /// <summary>A program's poster under <paramref name="route"/>, which serves <see cref="RelayPosterAsync"/>.</summary>
+    internal static string? PosterUrl(ScheduleEntry entry, string route)
     {
         var itemId = entry.ItemType == ScheduleItemType.Episode ? entry.ShowId : entry.ItemId;
-        return itemId is null ? null : $"{Prefix}/images/{Uri.EscapeDataString(itemId)}";
+        return itemId is null ? null : $"{route}/{Uri.EscapeDataString(itemId)}";
+    }
+
+    /// <summary>
+    /// A movie's or show's poster, from Jellyfin. Only items in the index can be asked for, so a
+    /// caller can't fetch arbitrary images from the Jellyfin server. Shared by the apps and the web guide.
+    /// </summary>
+    internal static async Task<IResult> RelayPosterAsync(
+        string itemId, HttpContext http, MediaIndexStore index, JellyfinConnectionStore connections,
+        SettingsStore settings, JellyfinClient client)
+    {
+        if (!index.HasMovieOrShow(itemId) || connections.Get() is not { } connection)
+        {
+            return Results.NotFound(new { error = "not_found" });
+        }
+
+        var ct = http.RequestAborted;
+        try
+        {
+            using var upstream = await client.OpenPrimaryImageAsync(
+                connection.BaseUrl, settings.GetOrCreateDeviceId(), connection.Token, itemId, PosterHeight, ct);
+            if (upstream.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                return Results.NotFound(new { error = "no_image" });
+            }
+
+            if (!upstream.IsSuccessStatusCode)
+            {
+                return Results.StatusCode(StatusCodes.Status502BadGateway);
+            }
+
+            var bytes = await upstream.Content.ReadAsByteArrayAsync(ct);
+            // Posters rarely change, and a new one only shows up a day late at worst.
+            http.Response.Headers.CacheControl = "private, max-age=86400";
+            return Results.File(bytes, upstream.Content.Headers.ContentType?.ToString() ?? "image/jpeg");
+        }
+        catch (JellyfinException)
+        {
+            return Results.StatusCode(StatusCodes.Status502BadGateway);
+        }
     }
 
     private static object DescribeChannel(Channel channel) => new

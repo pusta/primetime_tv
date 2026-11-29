@@ -280,7 +280,8 @@ collections changed. Use the pencil next to a channel in the Guide to edit it.
 Directors and lead actors are read during the library scan, so run a scan after updating before
 building people channels.
 
-Programs in the Guide take their channel's color. Choose one in the channel builder, or leave it on
+Programs in the Guide take their channel's color: a strong tint for what's on now, a light one for the rest.
+Under each title is the year (for movies) or episode, the rating and the length. Choose one in the channel builder, or leave it on
 Automatic to get a color that suits the channel's genre and stands apart from your other channels.
 
 Channels survive disconnecting and reconnecting the same Jellyfin server. Connecting a different
@@ -288,8 +289,8 @@ server removes them, because its items are different.
 
 ## Watching
 
-The top of the Guide shows the program you've picked: its channel, times, genre, length, rating and a short synopsis.
-It starts on what's on now. Click any program in the grid to see its details there, and **Watch Live**
+The top of the Guide shows the program you've picked: its poster, channel, times, genre, length, rating
+and a short synopsis. It starts on what's on now. **Earlier** goes back up to two hours to see what was on. Click any program in the grid to see its details there, and **Watch Live**
 (or click the program again, if it's on now) to tune in. Selecting a channel's name tunes in too.
 You join where the schedule says the channel is now, as with live TV. **Start from Beginning** rewinds to the start of the current program and **Back to Live**
 returns to the live position. **Info** shows the description, cast and other details Jellyfin has for
