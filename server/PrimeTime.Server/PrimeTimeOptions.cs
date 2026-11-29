@@ -10,6 +10,12 @@ public sealed class PrimeTimeOptions
 
     public string DatabasePath => Path.Combine(DataDir, "primetime.db");
 
+    /// <summary>
+    /// Set when the public address is HTTPS. Sign-in cookies are then always marked Secure, so a browser
+    /// never sends them over plain HTTP, even if someone reaches the server's port directly.
+    /// </summary>
+    public bool HttpsOnly => PublicUrl?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true;
+
     public static PrimeTimeOptions FromConfiguration(IConfiguration configuration)
     {
         var dataDir = configuration["PRIMETIME_DATA_DIR"];

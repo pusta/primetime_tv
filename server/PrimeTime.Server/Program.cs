@@ -36,6 +36,7 @@ builder.Services.AddDataProtection()
 
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<AdminUserStore>();
+builder.Services.AddSingleton<SetupCode>();
 builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<DeviceStore>();
 builder.Services.AddSingleton<SettingsStore>();
@@ -71,7 +72,8 @@ builder.Services
         cookie.Cookie.Name = "primetime.auth";
         cookie.Cookie.HttpOnly = true;
         cookie.Cookie.SameSite = SameSiteMode.Strict;
-        cookie.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        // Behind an HTTPS address, never let the cookie travel over plain HTTP.
+        cookie.Cookie.SecurePolicy = options.HttpsOnly ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
         cookie.ExpireTimeSpan = TimeSpan.FromDays(7);
         cookie.SlidingExpiration = true;
         // This is a JSON API: answer 401/403 instead of redirecting to a login page.
@@ -121,6 +123,7 @@ var app = builder.Build();
 
 app.Services.GetRequiredService<Database>().Migrate();
 app.Services.GetRequiredService<ChannelColors>().FillMissing();
+app.Services.GetRequiredService<SetupCode>().AnnounceIfNeeded();
 app.Services.GetRequiredService<TaskRunner>().Initialize();
 
 app.UseWebHardening(builder.Configuration["PRIMETIME_TRUSTED_PROXIES"]);

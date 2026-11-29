@@ -30,6 +30,12 @@
       <h1>Welcome to PrimeTime</h1>
       <p class="muted">Create the admin account you'll use to manage this server.</p>
       <form id="setup-form" autocomplete="on">
+        <label>Setup code
+          <input name="setupCode" required autocomplete="off" autocapitalize="characters" spellcheck="false"
+                 placeholder="XXXX-XXXX-XXXX" maxlength="20">
+          <small class="muted">PrimeTime writes it to its log when it starts. Run
+            <code>docker compose logs primetime</code> to see it.</small>
+        </label>
         <label>Username <input name="username" autocomplete="username" required maxlength="64"></label>
         <label>Password <input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
         <label>Confirm password <input name="confirm" type="password" autocomplete="new-password" required minlength="8"></label>
