@@ -4,9 +4,11 @@ using Microsoft.Data.Sqlite;
 
 namespace PrimeTime.Server.Data;
 
-public sealed record DeviceLinkStart(string DeviceCode, string UserCode, long ExpiresAt);
+/// <param name="CodeStart">The first half of <paramref name="UserCode"/>, the only part the QR code's link carries.</param>
+public sealed record DeviceLinkStart(string DeviceCode, string UserCode, string CodeStart, long ExpiresAt);
 
-public sealed record PendingDevice(string Name, string? Platform, long ExpiresAt);
+/// <param name="Complete">Whether it was found by its whole code. Found by half, it can't be approved yet.</param>
+public sealed record PendingDevice(string Name, string? Platform, long ExpiresAt, bool Complete);
 
 public enum DevicePollStatus { Pending, SlowDown, Approved, Denied, Expired, Unknown }
 
@@ -25,6 +27,12 @@ public sealed class DeviceStore(Database database)
     private const int LinkLifetimeSeconds = 10 * 60;
     private const int MaxPendingLinks = 100;
     private const long TouchSeconds = 3600;
+
+    /// <summary>An app's token stops working after this long without being used, and the app has to be linked again.</summary>
+    public const long UnusedLifetimeSeconds = 90L * 24 * 3600;
+
+    private const int CodeLength = 8;
+    private const int CodeStartLength = CodeLength / 2;
 
     // No vowels (so codes can't spell words) and no characters that look alike.
     private const string CodeAlphabet = "BCDFGHJKLMNPQRSTVWXZ";
@@ -52,40 +60,76 @@ public sealed class DeviceStore(Database database)
             ("$hash", Hash(deviceCode)), ("$code", userCode), ("$name", name),
             ("$platform", (object?)platform ?? DBNull.Value), ("$expires", expiresAt));
         tx.Commit();
-        return new DeviceLinkStart(deviceCode, FormatCode(userCode), expiresAt);
+        return new DeviceLinkStart(deviceCode, FormatCode(userCode), userCode[..CodeStartLength], expiresAt);
     }
 
+    /// <summary>
+    /// A link waiting for approval, by its whole code or by its first half, which is what the QR code's link
+    /// carries. By half, it's only found when no other waiting link starts the same way.
+    /// </summary>
     public PendingDevice? FindPending(string userCode)
     {
+        var code = NormalizeCode(userCode);
+        if (code.Length is not (CodeLength or CodeStartLength))
+        {
+            return null;
+        }
+
         using var connection = database.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT name, platform, expires_ts FROM device_links
-            WHERE user_code = $code AND status = 'pending' AND expires_ts > $now;
+            WHERE substr(user_code, 1, length($code)) = $code AND status = 'pending' AND expires_ts > $now
+            LIMIT 2;
             """;
-        command.Parameters.AddWithValue("$code", NormalizeCode(userCode));
+        command.Parameters.AddWithValue("$code", code);
         command.Parameters.AddWithValue("$now", Now());
         using var reader = command.ExecuteReader();
-        return reader.Read()
-            ? new PendingDevice(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt64(2))
-            : null;
+        if (!reader.Read())
+        {
+            return null;
+        }
+
+        var found = new PendingDevice(
+            reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt64(2),
+            code.Length == CodeLength);
+        return reader.Read() ? null : found;
     }
 
-    public bool Approve(string userCode, long adminId) => Decide(userCode, "approved", adminId);
+    /// <summary>
+    /// Approving takes the whole code, so the admin has to read the rest of it off the device. Someone who sends
+    /// the admin a link to their own code can't get it approved with a click.
+    /// </summary>
+    public bool Approve(string userCode, long adminId)
+    {
+        var code = NormalizeCode(userCode);
+        return code.Length == CodeLength && Decide("user_code = $code", code, "approved", adminId);
+    }
 
-    public bool Deny(string userCode) => Decide(userCode, "denied", null);
+    /// <summary>Turning a link down works with half the code too, since it gives nothing away.</summary>
+    public bool Deny(string userCode)
+    {
+        var code = NormalizeCode(userCode);
+        return code.Length switch
+        {
+            CodeLength => Decide("user_code = $code", code, "denied", null),
+            CodeStartLength => FindPending(code) is not null &&
+                               Decide("substr(user_code, 1, length($code)) = $code", code, "denied", null),
+            _ => false,
+        };
+    }
 
-    private bool Decide(string userCode, string status, long? adminId)
+    private bool Decide(string match, string code, string status, long? adminId)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = """
+        command.CommandText = $"""
             UPDATE device_links SET status = $status, admin_id = $admin
-            WHERE user_code = $code AND status = 'pending' AND expires_ts > $now;
+            WHERE {match} AND status = 'pending' AND expires_ts > $now;
             """;
         command.Parameters.AddWithValue("$status", status);
         command.Parameters.AddWithValue("$admin", (object?)adminId ?? DBNull.Value);
-        command.Parameters.AddWithValue("$code", NormalizeCode(userCode));
+        command.Parameters.AddWithValue("$code", code);
         command.Parameters.AddWithValue("$now", Now());
         return command.ExecuteNonQuery() == 1;
     }
@@ -181,6 +225,12 @@ public sealed class DeviceStore(Database database)
             device = ReadDevice(reader);
         }
 
+        if (now - device.LastSeenAt >= UnusedLifetimeSeconds)
+        {
+            Execute(connection, null, "DELETE FROM device_tokens WHERE id = $id;", ("$id", device.Id));
+            return null;
+        }
+
         if (now - device.LastSeenAt >= TouchSeconds)
         {
             Execute(connection, null, "UPDATE device_tokens SET last_seen_ts = $now WHERE id = $id;",
@@ -193,6 +243,8 @@ public sealed class DeviceStore(Database database)
     public IReadOnlyList<LinkedDevice> List()
     {
         using var connection = database.Open();
+        Execute(connection, null, "DELETE FROM device_tokens WHERE last_seen_ts <= $cutoff;",
+            ("$cutoff", Now() - UnusedLifetimeSeconds));
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT id, admin_id, name, platform, created_ts, last_seen_ts
@@ -214,10 +266,17 @@ public sealed class DeviceStore(Database database)
         return Execute(connection, null, "DELETE FROM device_tokens WHERE id = $id;", ("$id", id)) == 1;
     }
 
+    /// <summary>
+    /// Unlinks every app, and drops links still waiting, including approved ones whose app hasn't collected its
+    /// token yet, so nothing approved before a password change can sign in after it.
+    /// </summary>
     public void RevokeAll(long adminId)
     {
         using var connection = database.Open();
-        Execute(connection, null, "DELETE FROM device_tokens WHERE admin_id = $admin;", ("$admin", adminId));
+        using var tx = connection.BeginTransaction();
+        Execute(connection, tx, "DELETE FROM device_tokens WHERE admin_id = $admin;", ("$admin", adminId));
+        Execute(connection, tx, "DELETE FROM device_links;");
+        tx.Commit();
     }
 
     private static LinkedDevice ReadDevice(SqliteDataReader reader) => new(

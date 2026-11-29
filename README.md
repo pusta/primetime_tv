@@ -589,9 +589,11 @@ program is its own stream, so watching a channel through several programs adds s
 ## Apps
 
 The server is ready for the native tvOS, iOS and iPadOS apps; their API is in [docs/app-api.md](docs/app-api.md).
-An app signs in by showing a QR code. Scan it, sign in to PrimeTime on your phone, and approve the
-device. Set `PRIMETIME_PUBLIC_URL` so the QR code points at the address your phone can reach. Linked apps can watch but can't change settings. See or remove them under
-*Settings → Devices*. Changing your password signs them out too.
+An app signs in by showing a QR code. Scan it, sign in to PrimeTime on your phone, type the last four
+letters of the code the app shows, and approve the device. (Typing the whole code at `/#/link` works
+too.) Set `PRIMETIME_PUBLIC_URL` so the QR code points at the address your phone can reach. Linked apps can watch but can't change settings. See or remove them under
+*Settings → Devices*. An app that isn't used for 90 days is signed out. Changing your password signs
+every app out and cancels any link still waiting.
 
 ## Scheduled tasks
 

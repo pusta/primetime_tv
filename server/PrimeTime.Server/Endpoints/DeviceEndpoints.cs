@@ -16,6 +16,8 @@ public static class DeviceEndpoints
         api.MapGet("/", (DeviceStore devices) => Results.Ok(devices.List().Select(d => new
         {
             d.Id, d.Name, d.Platform, d.CreatedAt, d.LastSeenAt,
+            // Roughly: last-seen is only updated about once an hour.
+            ExpiresAt = d.LastSeenAt + DeviceStore.UnusedLifetimeSeconds,
         })));
 
         // Unlinking an app also stops what it's playing.
@@ -33,13 +35,15 @@ public static class DeviceEndpoints
         // Shows what's asking to link, so the admin can check before approving.
         api.MapGet("/link", (string? code, DeviceStore devices) =>
             devices.FindPending(code ?? "") is { } pending
-                ? Results.Ok(new { pending.Name, pending.Platform, pending.ExpiresAt })
+                ? Results.Ok(new { pending.Name, pending.Platform, pending.ExpiresAt, pending.Complete })
                 : LinkNotFound()).RequireRateLimiting("auth");
 
         api.MapPost("/link/approve", (DeviceCodeRequest body, HttpContext http, DeviceStore devices) =>
         {
             var adminId = long.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-            return devices.Approve(body.Code ?? "", adminId) ? Results.NoContent() : LinkNotFound();
+            return devices.Approve(body.Code ?? "", adminId)
+                ? Results.NoContent()
+                : Results.NotFound(new { error = "That doesn't match the code on your device. Check it and try again." });
         }).RequireRateLimiting("auth");
 
         api.MapPost("/link/deny", (DeviceCodeRequest body, DeviceStore devices) =>

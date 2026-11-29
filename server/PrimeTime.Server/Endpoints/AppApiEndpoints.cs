@@ -81,7 +81,8 @@ public static class AppApiEndpoints
                 deviceCode = link.DeviceCode,
                 userCode = link.UserCode,
                 verificationUri = linkPage,
-                verificationUriComplete = $"{linkPage}?code={link.UserCode}",
+                // Only half the code, so approving means reading the rest off the device.
+                verificationUriComplete = $"{linkPage}?code={link.CodeStart}",
                 expiresIn = link.ExpiresAt - DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 interval = DeviceStore.PollIntervalSeconds,
             });
