@@ -21,7 +21,8 @@ public static partial class PlaybackEndpoints
                     http.User.Identity?.Name ?? "",
                     StreamEndpoints.DescribeBrowser(http.Request.Headers.UserAgent.ToString()),
                     http.Connection.RemoteIpAddress?.ToString());
-                var (channel, start) = await playback.StartAsync(id, StreamProfile.Compatible, viewer, ct);
+                var (channel, start) = await playback.StartAsync(
+                    id, StreamProfile.Compatible, viewer, StreamOwner.From(http.User)!, ct);
                 if (channel is null)
                 {
                     return Results.NotFound(new { error = "That channel doesn't exist." });
@@ -55,11 +56,12 @@ public static partial class PlaybackEndpoints
         });
 
         // Details of the program this stream is playing.
-        api.MapGet("/play/{playId}/info", async (string playId, PlaybackService playback, CancellationToken ct) =>
+        api.MapGet("/play/{playId}/info", async (
+            string playId, HttpContext http, PlaybackService playback, CancellationToken ct) =>
         {
             try
             {
-                return await playback.GetInfoAsync(playId, ct) is { } info
+                return await playback.GetInfoAsync(playId, StreamOwner.From(http.User), ct) is { } info
                     ? Results.Ok(info)
                     : Results.NotFound(new { error = "No details are available for this program." });
             }
@@ -69,11 +71,16 @@ public static partial class PlaybackEndpoints
             }
         });
 
-        api.MapGet("/play/{playId}/{**path}", RelayStreamAsync);
+        // The website's streams need its sign-in, and only the sign-in that started one can use it.
+        api.MapGet("/play/{playId}/{**path}", (
+                string playId, string path, HttpContext http, PlaybackSessions sessions,
+                JellyfinConnectionStore connections, SettingsStore settings, JellyfinClient client) =>
+            RelayStreamAsync(playId, path, StreamOwner.From(http.User), http, sessions, connections, settings, client));
 
-        api.MapDelete("/play/{playId}", async (string playId, PlaybackService playback, CancellationToken ct) =>
+        api.MapDelete("/play/{playId}", async (
+            string playId, HttpContext http, PlaybackService playback, CancellationToken ct) =>
         {
-            await playback.StopAsync(playId, ct);
+            await playback.StopAsync(playId, StreamOwner.From(http.User), ct);
             return Results.NoContent();
         });
     }
@@ -81,18 +88,21 @@ public static partial class PlaybackEndpoints
     /// <summary>
     /// Passes Jellyfin's playlists and video segments through unchanged, apart from removing the key and dropping
     /// converted versions of the video from the master playlist (see <see cref="PlaybackService.KeepCopiedVideo"/>).
+    /// A null <paramref name="caller"/> means the request has only the stream's URL; see <see cref="PlaybackSessions.Use"/>.
     /// </summary>
     public static async Task<IResult> RelayStreamAsync(
-        string playId, string path, HttpContext http, PlaybackSessions sessions,
+        string playId, string path, StreamOwner? caller, HttpContext http, PlaybackSessions sessions,
         JellyfinConnectionStore connections, SettingsStore settings, JellyfinClient client)
     {
-        if (!StreamFile().IsMatch(path) || sessions.Use(playId) is not { } session ||
+        if (!StreamFile().IsMatch(path) || sessions.Use(playId, caller) is not { } session ||
             connections.Get() is not { } connection)
         {
             return StreamGone(playId, sessions);
         }
 
-        var ct = http.RequestAborted;
+        // Ends with the request, or with the stream, so stopping it cuts off a file that's still being sent.
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, session.Ended);
+        var ct = stopping.Token;
         var query = http.Request.QueryString.Value ?? "";
         if (path == "master.m3u8" && query.Length == 0)
         {
@@ -132,8 +142,23 @@ public static partial class PlaybackEndpoints
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return Results.Empty; // The player moved on, which happens all the time when seeking.
+            // Usually the player moved on, which happens all the time when seeking.
+            return Cancelled(http, session);
         }
+    }
+
+    /// <summary>
+    /// After a request is cancelled. If it was the stream that ended, the connection is dropped, so the player
+    /// doesn't take a cut-off file for a finished one.
+    /// </summary>
+    private static IResult Cancelled(HttpContext http, PlaybackSession session)
+    {
+        if (session.Ended.IsCancellationRequested && !http.RequestAborted.IsCancellationRequested)
+        {
+            http.Abort();
+        }
+
+        return Results.Empty;
     }
 
     /// <summary>410 for a stream stopped from Settings, so the player says so instead of tuning in again.</summary>
@@ -168,12 +193,13 @@ public static partial class PlaybackEndpoints
         string playId, HttpContext http, PlaybackSessions sessions,
         JellyfinConnectionStore connections, SettingsStore settings, JellyfinClient client)
     {
-        if (sessions.Use(playId) is not { } session || connections.Get() is not { } connection)
+        if (sessions.Use(playId, null) is not { } session || connections.Get() is not { } connection)
         {
             return StreamGone(playId, sessions);
         }
 
-        var ct = http.RequestAborted;
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, session.Ended);
+        var ct = stopping.Token;
         var item = Uri.EscapeDataString(session.ItemId);
         try
         {
@@ -206,7 +232,7 @@ public static partial class PlaybackEndpoints
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return Results.Empty;
+            return Cancelled(http, session);
         }
     }
 

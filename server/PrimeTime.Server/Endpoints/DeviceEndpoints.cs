@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using PrimeTime.Server.Data;
+using PrimeTime.Server.Playback;
 
 namespace PrimeTime.Server.Endpoints;
 
@@ -17,8 +18,17 @@ public static class DeviceEndpoints
             d.Id, d.Name, d.Platform, d.CreatedAt, d.LastSeenAt,
         })));
 
-        api.MapDelete("/{id:long}", (long id, DeviceStore devices) =>
-            devices.Revoke(id) ? Results.NoContent() : Results.NotFound(new { error = "That device isn't linked." }));
+        // Unlinking an app also stops what it's playing.
+        api.MapDelete("/{id:long}", async (long id, DeviceStore devices, PlaybackService playback, CancellationToken ct) =>
+        {
+            if (!devices.Revoke(id))
+            {
+                return Results.NotFound(new { error = "That device isn't linked." });
+            }
+
+            await playback.StopOwnedAsync(owner => owner.DeviceId == id, ct);
+            return Results.NoContent();
+        });
 
         // Shows what's asking to link, so the admin can check before approving.
         api.MapGet("/link", (string? code, DeviceStore devices) =>

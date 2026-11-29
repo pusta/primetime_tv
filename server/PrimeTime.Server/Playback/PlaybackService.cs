@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using PrimeTime.Server.Data;
 using PrimeTime.Server.Guide;
 using PrimeTime.Server.Jellyfin;
+using PrimeTime.Server.Security;
 
 namespace PrimeTime.Server.Playback;
 
@@ -11,6 +13,7 @@ namespace PrimeTime.Server.Playback;
 public sealed class PlaybackSession(string id, string itemId, string streamPath, string masterQuery, string playSessionId)
 {
     private long _lastUsed = Environment.TickCount64;
+    private readonly CancellationTokenSource _ended = new();
 
     public string Id { get; } = id;
     public string ItemId { get; } = itemId;
@@ -26,6 +29,15 @@ public sealed class PlaybackSession(string id, string itemId, string streamPath,
     public long ChannelId { get; init; }
     public long StartedTs { get; init; }
     public StreamViewer Viewer { get; init; } = new("", "", null);
+
+    /// <summary>The app or sign-in that started it. Only its owner can use it, and it ends when the owner is signed out.</summary>
+    public required StreamOwner Owner { get; init; }
+
+    /// <summary>When it stops working however much it's used, in Unix seconds. See <see cref="PlaybackSessions.LifetimeAfter"/>.</summary>
+    public long ExpiresTs { get; init; }
+
+    /// <summary>Cancelled when the stream ends, which cuts off video that's still being sent.</summary>
+    public CancellationToken Ended => _ended.Token;
     public string? Video { get; init; }
 
     /// <summary>How Jellyfin delivers it: see <see cref="StreamDelivery"/>. An app can switch to the file itself.</summary>
@@ -37,6 +49,40 @@ public sealed class PlaybackSession(string id, string itemId, string streamPath,
     public void Touch() => Interlocked.Exchange(ref _lastUsed, Environment.TickCount64);
 
     public void Sent(long bytes) => Interlocked.Add(ref _bytesSent, bytes);
+
+    public bool IsExpired(long now) => Idle > PlaybackSessions.IdleLimit || now >= ExpiresTs;
+
+    public void End() => _ended.Cancel();
+}
+
+/// <summary>
+/// Who started a stream: a linked app (<paramref name="DeviceId"/>) or a sign-in on the website
+/// (<paramref name="WebSessionId"/>). Exactly one of the two is set.
+/// </summary>
+public sealed record StreamOwner(long AdminId, long? DeviceId, string? WebSessionId)
+{
+    /// <summary>The owner a signed-in request speaks for, or null if it isn't signed in.</summary>
+    public static StreamOwner? From(ClaimsPrincipal user)
+    {
+        if (long.TryParse(user.FindFirstValue(AppTokenHandler.DeviceClaim), out var deviceId) &&
+            long.TryParse(user.FindFirstValue(AppTokenHandler.AdminClaim), out var deviceAdmin))
+        {
+            return new StreamOwner(deviceAdmin, deviceId, null);
+        }
+
+        if (user.FindFirstValue(SessionStore.ClaimType) is { Length: > 0 } session &&
+            long.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var adminId))
+        {
+            return new StreamOwner(adminId, null, session);
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether <paramref name="caller"/> is this owner.</summary>
+    public bool Is(StreamOwner? caller) =>
+        caller is not null &&
+        (DeviceId is { } device ? caller.DeviceId == device : WebSessionId is { } web && caller.WebSessionId == web);
 }
 
 /// <summary>Who is watching: a signed-in user's name or an app's device name, what they use, and from where.</summary>
@@ -78,11 +124,26 @@ public sealed class PlaybackSessions
 
     public bool WasStoppedByAdmin(string id) => _stoppedByAdmin.ContainsKey(id);
 
+    /// <summary>A paused player stops asking for video, so this is how long a pause can last.</summary>
+    public static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long a stream keeps working after its program ends, from the program's length: a viewer who paused
+    /// or started over can finish it, and a stream URL that got out somewhere doesn't work for long.
+    /// </summary>
+    public static long LifetimeAfter(long programSeconds) => Math.Max(programSeconds, 3600);
+
     public void Add(PlaybackSession session) => _sessions[session.Id] = session;
 
-    public PlaybackSession? Use(string id)
+    /// <summary>
+    /// The stream for a request, if it's still live and the caller may use it. A null <paramref name="caller"/> is
+    /// a request with only the stream's URL, which video players make, and that only works for an app's stream.
+    /// </summary>
+    public PlaybackSession? Use(string id, StreamOwner? caller)
     {
-        if (!_sessions.TryGetValue(id, out var session))
+        if (!_sessions.TryGetValue(id, out var session) ||
+            session.IsExpired(DateTimeOffset.UtcNow.ToUnixTimeSeconds()) ||
+            !(caller is null ? session.Owner.DeviceId is not null : session.Owner.Is(caller)))
         {
             return null;
         }
@@ -91,14 +152,13 @@ public sealed class PlaybackSessions
         return session;
     }
 
-    public PlaybackSession? Remove(string id) => _sessions.TryRemove(id, out var session) ? session : null;
-
     public IReadOnlyList<PlaybackSession> All() => _sessions.Values.ToList();
 
-    public IReadOnlyList<PlaybackSession> RemoveIdle(TimeSpan olderThan)
+    /// <summary>Takes out the streams that match, and returns them.</summary>
+    public IReadOnlyList<PlaybackSession> RemoveWhere(Func<PlaybackSession, bool> match)
     {
         var removed = new List<PlaybackSession>();
-        foreach (var session in _sessions.Values.Where(s => s.Idle > olderThan))
+        foreach (var session in _sessions.Values.Where(match))
         {
             if (_sessions.TryRemove(session.Id, out _))
             {
@@ -154,14 +214,12 @@ public sealed partial class PlaybackService(
     StreamHistoryStore history,
     ILogger<PlaybackService> logger)
 {
-    // A paused player stops asking for video, so this is how long a pause can last.
-    private static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
     private const int CastShown = 8;
 
     /// <summary>Starts a stream for the website. See the other overload.</summary>
     public Task<(Channel? Channel, PlayStart? Start)> StartAsync(
-        long channelId, StreamProfile profile, StreamViewer viewer, CancellationToken ct) =>
-        StartAsync(channelId, profile, null, null, viewer, ct);
+        long channelId, StreamProfile profile, StreamViewer viewer, StreamOwner owner, CancellationToken ct) =>
+        StartAsync(channelId, profile, null, null, viewer, owner, ct);
 
     /// <summary>
     /// Starts a stream for an app. With Auto, HDR and Dolby Vision programs in HEVC go to Apple's player,
@@ -169,16 +227,17 @@ public sealed partial class PlaybackService(
     /// audio for an HLS stream, which carries only one.
     /// </summary>
     public Task<(Channel? Channel, PlayStart? Start)> StartAsync(
-        long channelId, AppPlayer player, int? audioStreamIndex, StreamViewer viewer, CancellationToken ct) =>
+        long channelId, AppPlayer player, int? audioStreamIndex, StreamViewer viewer, StreamOwner owner,
+        CancellationToken ct) =>
         StartAsync(channelId, player == AppPlayer.Native ? StreamProfile.Native : StreamProfile.Mpv,
-            player, audioStreamIndex, viewer, ct);
+            player, audioStreamIndex, viewer, owner, ct);
 
     /// <summary>Returns null if the channel doesn't exist, or a null program if nothing is on air.</summary>
     private async Task<(Channel? Channel, PlayStart? Start)> StartAsync(
         long channelId, StreamProfile profile, AppPlayer? player, int? audioStreamIndex, StreamViewer viewer,
-        CancellationToken ct)
+        StreamOwner owner, CancellationToken ct)
     {
-        await StopIdleAsync(ct);
+        await SweepAsync(ct);
 
         var channel = channels.Get(channelId);
         if (channel is null)
@@ -250,6 +309,8 @@ public sealed partial class PlaybackService(
             ChannelId = channel.Id,
             StartedTs = now,
             Viewer = viewer with { Name = viewerName },
+            Owner = owner,
+            ExpiresTs = program.EndTs + PlaybackSessions.LifetimeAfter(program.EndTs - program.StartTs),
             Video = video,
             Delivery = delivery,
             TranscodeReasons = reasons,
@@ -313,9 +374,9 @@ public sealed partial class PlaybackService(
     }
 
     /// <summary>Asks Jellyfin about the program a stream is playing. Null if the stream or item has gone.</summary>
-    public async Task<ProgramInfo?> GetInfoAsync(string playId, CancellationToken ct)
+    public async Task<ProgramInfo?> GetInfoAsync(string playId, StreamOwner? caller, CancellationToken ct)
     {
-        if (sessions.Use(playId) is not { } session || connections.Get() is not { } connection)
+        if (sessions.Use(playId, caller) is not { } session || connections.Get() is not { } connection)
         {
             return null;
         }
@@ -366,26 +427,39 @@ public sealed partial class PlaybackService(
             .Select(p => new ProgramCredit(p.Name!, string.IsNullOrWhiteSpace(p.Role) ? null : p.Role))
             .ToList();
 
-    public async Task StopAsync(string playId, CancellationToken ct)
+    /// <summary>
+    /// Stops a stream for its owner. A null <paramref name="caller"/> stops an app's stream by its ID alone,
+    /// which older apps rely on.
+    /// </summary>
+    public async Task StopAsync(string playId, StreamOwner? caller, CancellationToken ct)
     {
-        if (sessions.Remove(playId) is { } session)
+        foreach (var session in sessions.RemoveWhere(s =>
+                     s.Id == playId && (caller is null ? s.Owner.DeviceId is not null : s.Owner.Is(caller))))
         {
             await EndAsync(session, StreamEndReason.Stopped, ct);
+        }
+    }
+
+    /// <summary>Stops the streams whose owner was just signed out, cutting off any video still being sent.</summary>
+    public async Task StopOwnedAsync(Func<StreamOwner, bool> signedOut, CancellationToken ct)
+    {
+        foreach (var session in sessions.RemoveWhere(s => signedOut(s.Owner)))
+        {
+            await EndAsync(session, StreamEndReason.SignedOut, ct);
         }
     }
 
     /// <summary>What's playing now, after letting go of streams nobody has asked for in a while.</summary>
     public async Task<IReadOnlyList<PlaybackSession>> ActiveAsync(CancellationToken ct)
     {
-        await StopIdleAsync(ct);
+        await SweepAsync(ct);
         return sessions.All().OrderBy(s => s.Idle).ThenBy(s => s.StartedTs).ToList();
     }
 
     /// <summary>Stops a stream from Settings. The viewer's player stops getting video and shows an error.</summary>
     public async Task<bool> StopByHistoryIdAsync(long historyId, CancellationToken ct)
     {
-        if (sessions.All().FirstOrDefault(s => s.HistoryId == historyId) is not { } found ||
-            sessions.Remove(found.Id) is not { } session)
+        if (sessions.RemoveWhere(s => s.HistoryId == historyId).FirstOrDefault() is not { } session)
         {
             return false;
         }
@@ -445,21 +519,29 @@ public sealed partial class PlaybackService(
     [GeneratedRegex("""(?i)([?&])api_?key=[^&\s"]*(&?)""")]
     private static partial Regex ApiKeyParameter();
 
-    private async Task StopIdleAsync(CancellationToken ct)
+    /// <summary>Ends the streams nobody has asked for in a while, and those past their time limit.</summary>
+    public async Task SweepAsync(CancellationToken ct)
     {
-        foreach (var session in sessions.RemoveIdle(IdleLimit))
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        foreach (var session in sessions.RemoveWhere(s => s.IsExpired(now)))
         {
-            await EndAsync(session, StreamEndReason.Idle, ct);
+            await EndAsync(session, now >= session.ExpiresTs ? StreamEndReason.Expired : StreamEndReason.Idle, ct);
         }
     }
 
     private async Task EndAsync(PlaybackSession session, string reason, CancellationToken ct)
     {
+        session.End();
+
         // An idle stream ended when it was last used, not when we noticed.
         var ended = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (reason == StreamEndReason.Idle)
         {
             ended -= (long)session.Idle.TotalSeconds;
+        }
+        else if (reason == StreamEndReason.Expired)
+        {
+            ended = Math.Min(ended, session.ExpiresTs);
         }
 
         history.End(session.HistoryId, Math.Max(session.StartedTs, ended), reason, session.Delivery, session.BytesSent);

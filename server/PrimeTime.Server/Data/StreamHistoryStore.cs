@@ -26,6 +26,12 @@ public static class StreamEndReason
     public const string Stopped = "stopped";
     public const string Idle = "idle";
     public const string StoppedByAdmin = "admin";
+
+    /// <summary>Its app was unlinked or its website sign-in ended.</summary>
+    public const string SignedOut = "signed-out";
+
+    /// <summary>It ran well past the end of its program; see <see cref="Playback.PlaybackSessions.LifetimeAfter"/>.</summary>
+    public const string Expired = "expired";
 }
 
 /// <summary>A log of streams, so Settings can show what was watched recently. Keeps the newest few hundred.</summary>

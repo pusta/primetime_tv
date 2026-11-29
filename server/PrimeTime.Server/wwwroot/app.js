@@ -389,6 +389,8 @@ const END_REASONS = {
   stopped: "Stopped",
   idle: "Timed out",
   admin: "Stopped from Settings",
+  "signed-out": "Signed out",
+  expired: "Time limit reached",
   interrupted: "Server restarted",
 };
 
