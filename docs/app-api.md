@@ -1,4 +1,4 @@
-# PrimeTime app API (v1)
+# PrimeTime TV app API (v1)
 
 For the tvOS, iOS and iPadOS apps. Every route is under `/api/app/v1`, on the server URL the user
 enters. Times are Unix seconds. Errors are JSON with an `error` code.
@@ -197,5 +197,5 @@ choose a channel again, rather than calling `play` on your own.
 
 ## App Transport Security
 
-A home PrimeTime server usually runs on plain HTTP, so the app needs `NSAllowsLocalNetworking` for
+A home PrimeTime TV server usually runs on plain HTTP, so the app needs `NSAllowsLocalNetworking` for
 LAN addresses, plus the Local Network usage description on iOS and iPadOS.

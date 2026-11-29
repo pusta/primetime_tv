@@ -1,4 +1,4 @@
-# Builds PrimeTime from this checkout instead of pulling the published image.
+# Builds PrimeTime TV from this checkout instead of pulling the published image.
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 services:
