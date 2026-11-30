@@ -31,7 +31,7 @@ public sealed record TwoFactorSetup(byte[] Secret, string SetupUri, string Typed
 public sealed class TwoFactor(Database database, IDataProtectionProvider protectionProvider, ILogger<TwoFactor> logger)
 {
     public const int RecoveryCodeCount = 10;
-    private const string Issuer = "PrimeTime";
+    private const string Issuer = "PrimeTime TV";
 
     // Wrong codes for one account, from anywhere: after this many, codes aren't checked for a while. The
     // password has to be right before a code is checked at all, so this only slows down someone who has it.

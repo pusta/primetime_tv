@@ -34,7 +34,7 @@ public sealed class SetupCode(AdminUserStore users, ILogger<SetupCode> logger)
         }
 
         logger.LogWarning(
-            "No admin account yet. To create one, open PrimeTime in a browser and enter this setup code: {SetupCode}",
+            "No admin account yet. To create one, open PrimeTime TV in a browser and enter this setup code: {SetupCode}",
             Format(code));
     }
 
