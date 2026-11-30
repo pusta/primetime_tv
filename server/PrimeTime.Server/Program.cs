@@ -154,7 +154,7 @@ app.MapStreamEndpoints();
 app.MapDeviceEndpoints();
 app.MapAppApiEndpoints();
 
-app.Logger.LogInformation("PrimeTime {Version} starting, data directory {DataDir}",
+app.Logger.LogInformation("PrimeTime TV {Version} starting, data directory {DataDir}",
     AppInfo.Version, options.DataDir);
 
 app.Run();

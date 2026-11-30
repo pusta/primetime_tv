@@ -97,7 +97,7 @@ async function route() {
   if (!inSettings) return routeGuide();
 
   show("settings-view");
-  $("#server-version").textContent = session.version ? `PrimeTime ${session.version}` : "";
+  $("#server-version").textContent = session.version ? `PrimeTime TV ${session.version}` : "";
   $("#server-version").hidden = !session.version;
   const sub = location.hash.startsWith("#/settings/scheduled-tasks") ? "tasks"
     : location.hash.startsWith("#/settings/account") ? "account"
@@ -318,7 +318,7 @@ $("#twofa-copy").addEventListener("click", async () => {
 });
 
 $("#twofa-download").addEventListener("click", () => {
-  const text = `PrimeTime recovery codes (${location.host})\nEach code signs you in once.\n\n${twoFactorCodes.join("\n")}\n`;
+  const text = `PrimeTime TV recovery codes (${location.host})\nEach code signs you in once.\n\n${twoFactorCodes.join("\n")}\n`;
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
   link.download = "primetime-recovery-codes.txt";
@@ -503,7 +503,7 @@ function numberingRow(channel) {
   row.append(number, name, kind);
   if (channel.guessed) {
     const tag = element("span", "tag", "guessed");
-    tag.title = "Made before PrimeTime kept track of suggestions";
+    tag.title = "Made before PrimeTime TV kept track of suggestions";
     name.append(tag);
     kind.addEventListener("change", () => tag.remove(), { once: true });
   }
@@ -952,7 +952,7 @@ function renderPicker() {
       ? "Collections you manage in Jellyfin. They play movies and shows from the libraries you include."
       : library.supported
       ? [typeLabel(library.collectionType), ...library.locations].join(" · ")
-      : `${typeLabel(library.collectionType)} · PrimeTime only indexes movies and shows`;
+      : `${typeLabel(library.collectionType)} · PrimeTime TV only indexes movies and shows`;
     text.append(detail);
 
     label.append(box, text);
@@ -2322,5 +2322,5 @@ function renderTasks() {
 }
 
 route().catch((err) => {
-  $("#loading").textContent = `Couldn't reach the PrimeTime server: ${err.message}`;
+  $("#loading").textContent = `Couldn't reach the PrimeTime TV server: ${err.message}`;
 });

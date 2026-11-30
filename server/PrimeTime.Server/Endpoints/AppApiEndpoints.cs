@@ -41,7 +41,7 @@ public static class AppApiEndpoints
 
         open.MapGet("/server", (AdminUserStore users, SettingsStore settings, PrimeTimeOptions options) => Results.Ok(new
         {
-            name = "PrimeTime",
+            name = "PrimeTime TV",
             apiVersion = 1,
             ready = users.AnyExist() && settings.IsSetupComplete(),
             publicUrl = options.PublicUrl,
@@ -206,7 +206,7 @@ public static class AppApiEndpoints
                 var platform = http.User.FindFirstValue(AppTokenHandler.PlatformClaim);
                 var viewer = new StreamViewer(
                     http.User.Identity?.Name ?? "",
-                    platform is null ? "PrimeTime app" : $"PrimeTime app on {platform}",
+                    platform is null ? "PrimeTime TV app" : $"PrimeTime TV app on {platform}",
                     http.Connection.RemoteIpAddress?.ToString());
                 var (channel, start) = await playback.StartAsync(
                     id, player.Value, body?.AudioStreamIndex, viewer, StreamOwner.From(http.User)!, ct);

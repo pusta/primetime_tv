@@ -29,7 +29,7 @@ public static class RecoveryCommands
     {
         if (!File.Exists(options.DatabasePath))
         {
-            Console.Error.WriteLine($"No PrimeTime database at {options.DatabasePath}.");
+            Console.Error.WriteLine($"No PrimeTime TV database at {options.DatabasePath}.");
             return 1;
         }
 
@@ -48,7 +48,7 @@ public static class RecoveryCommands
         catch (SqliteException ex)
         {
             Console.Error.WriteLine($"Couldn't change the account: {ex.Message}");
-            Console.Error.WriteLine("Start this version of PrimeTime once first, so it can update its database.");
+            Console.Error.WriteLine("Start this version of PrimeTime TV once first, so it can update its database.");
             return 1;
         }
     }
@@ -68,7 +68,7 @@ public static class RecoveryCommands
 
         if (username is null)
         {
-            Console.Error.WriteLine("There's no admin account yet. Open PrimeTime in a browser and create one with");
+            Console.Error.WriteLine("There's no admin account yet. Open PrimeTime TV in a browser and create one with");
             Console.Error.WriteLine("the setup code from its log: docker compose logs primetime");
             return 1;
         }

@@ -25,7 +25,7 @@ public static class WebHardening
             if (FromUntrustedProxy(context.Request) && Interlocked.Exchange(ref warned, 1) == 0)
             {
                 app.Logger.LogWarning(
-                    "Received X-Forwarded headers from {Address}, which PrimeTime doesn't trust, so they were ignored. " +
+                    "Received X-Forwarded headers from {Address}, which PrimeTime TV doesn't trust, so they were ignored. " +
                     "If that's your reverse proxy, add it to PRIMETIME_TRUSTED_PROXIES.",
                     context.Connection.RemoteIpAddress);
             }

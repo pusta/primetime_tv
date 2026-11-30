@@ -183,7 +183,7 @@ public sealed class ScheduledTaskStore(Database database)
         using var command = connection.CreateCommand();
         command.CommandText = """
             UPDATE task_runs
-            SET status = $interrupted, finished_at = $now, error = 'PrimeTime stopped before this run finished.'
+            SET status = $interrupted, finished_at = $now, error = 'PrimeTime TV stopped before this run finished.'
             WHERE status = $running
             RETURNING task_key;
             """;

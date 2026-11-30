@@ -57,7 +57,7 @@ public static class AuthEndpoints
             if (!setupCode.Matches(body.SetupCode))
             {
                 return Results.Json(
-                    new { error = "That setup code isn't right. Find the current one in PrimeTime's log." },
+                    new { error = "That setup code isn't right. Find the current one in PrimeTime TV's log." },
                     statusCode: StatusCodes.Status403Forbidden);
             }
 

@@ -15,8 +15,8 @@ public sealed class JellyfinException(string message, Exception? inner = null) :
 /// </summary>
 public sealed class JellyfinClient(HttpClient http)
 {
-    private const string ClientName = "PrimeTime";
-    private const string DeviceName = "PrimeTime Server";
+    private const string ClientName = "PrimeTime TV";
+    private const string DeviceName = "PrimeTime TV Server";
 
     private const string IndexedItemFields = "Overview,Genres,Studios,Tags,SortName,DateCreated,ProviderIds";
 

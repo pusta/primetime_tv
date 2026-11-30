@@ -8,7 +8,7 @@ enters. Times are Unix seconds. Errors are JSON with an `error` code.
 `GET /server` needs no sign-in:
 
 ```json
-{ "name": "PrimeTime", "apiVersion": 1, "ready": true, "publicUrl": "https://primetime.example.com" }
+{ "name": "PrimeTime TV", "apiVersion": 1, "ready": true, "publicUrl": "https://primetime.example.com" }
 ```
 
 `ready` is false until the admin has finished setup on the website. Until then, `POST /device/start` returns

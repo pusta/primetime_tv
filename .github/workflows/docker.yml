@@ -1,4 +1,4 @@
-# Builds the PrimeTime container image and publishes it to GitHub Container Registry.
+# Builds the PrimeTime TV container image and publishes it to GitHub Container Registry.
 #
 #   push to main      -> ghcr.io/<owner>/<repo>:edge  (+ :sha-<short>)
 #   tag v1.2.3        -> :1.2.3, :1.2, :1, :latest
@@ -54,7 +54,7 @@ jobs:
           flavor: |
             latest=auto
           labels: |
-            org.opencontainers.image.title=PrimeTime
+            org.opencontainers.image.title=PrimeTime TV
             org.opencontainers.image.description=Turns a Jellyfin server into live-TV channels with a guide.
 
       - name: Log in to GitHub Container Registry

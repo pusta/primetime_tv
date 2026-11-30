@@ -27,13 +27,13 @@
 
     <!-- First run: create the admin account -->
     <section id="setup-view" class="card narrow" hidden>
-      <h1>Welcome to PrimeTime</h1>
+      <h1>Welcome to PrimeTime TV</h1>
       <p class="muted">Create the admin account you'll use to manage this server.</p>
       <form id="setup-form" autocomplete="on">
         <label>Setup code
           <input name="setupCode" required autocomplete="off" autocapitalize="characters" spellcheck="false"
                  placeholder="XXXX-XXXX-XXXX" maxlength="20">
-          <small class="muted">PrimeTime writes it to its log when it starts. Run
+          <small class="muted">PrimeTime TV writes it to its log when it starts. Run
             <code>docker compose logs primetime</code> to see it.</small>
         </label>
         <label>Username <input name="username" autocomplete="username" required maxlength="64"></label>
@@ -61,7 +61,7 @@
 
     <!-- First-run setup: only shown until the first scan finishes -->
     <section id="wizard-view" class="wizard" hidden>
-      <h1>Set up PrimeTime</h1>
+      <h1>Set up PrimeTime TV</h1>
       <ol class="steps" id="wizard-steps">
         <li data-step="1">Connect Jellyfin</li>
         <li data-step="2">Choose libraries</li>
@@ -219,7 +219,7 @@
         </div>
 
         <div data-mode="similar" class="editor-section" hidden>
-          <p class="hint">Choose a few titles below. PrimeTime adds the ones in your library most like them,
+          <p class="hint">Choose a few titles below. PrimeTime TV adds the ones in your library most like them,
             going by genres, themes, people, era and descriptions. New arrivals join if they fit.</p>
           <label class="short-field">How many similar titles to add
             <input type="number" name="similarCount" min="5" max="200" value="30">
@@ -296,7 +296,7 @@
         <button type="submit">Continue</button>
       </form>
       <form id="link-confirm" autocomplete="off" hidden>
-        <p>Link <strong id="link-device"></strong> to your PrimeTime server?</p>
+        <p>Link <strong id="link-device"></strong> to your PrimeTime TV server?</p>
         <p class="muted">Only continue if you started this on your own device. It will be able to watch your channels, but not change any settings.</p>
         <p class="muted" id="link-code-line">Code <span id="link-code"></span>.</p>
         <label id="link-rest" hidden>Enter the rest of the code shown on your device
@@ -369,7 +369,7 @@
           <div data-auth="password" hidden>
             <label>Jellyfin username <input name="username" autocomplete="off"></label>
             <label>Jellyfin password <input name="password" type="password" autocomplete="off"></label>
-            <p class="hint">PrimeTime swaps these for an access token and doesn't store the password.</p>
+            <p class="hint">PrimeTime TV swaps these for an access token and doesn't store the password.</p>
           </div>
 
           <p class="error" role="alert" hidden></p>
@@ -391,7 +391,7 @@
 
         <!-- Choose which libraries to index -->
         <form id="library-form" hidden>
-          <p class="muted picker-intro">Choose the Jellyfin libraries PrimeTime can build channels from.
+          <p class="muted picker-intro">Choose the Jellyfin libraries PrimeTime TV can build channels from.
             It will scan them as soon as you confirm.</p>
           <ul class="checklist" id="library-options"></ul>
           <p class="error" role="alert" hidden></p>
@@ -435,7 +435,7 @@
                 <label class="short">Suggested from <input type="number" name="suggestedFrom" min="1" max="9999" value="1000"></label>
                 <button type="button" class="secondary" id="numbering-auto">Number automatically</button>
               </div>
-              <p class="hint" id="numbering-guessed" hidden>Channels marked “guessed” were made before PrimeTime kept
+              <p class="hint" id="numbering-guessed" hidden>Channels marked “guessed” were made before PrimeTime TV kept
                 track of suggestions. Check they're right before numbering automatically.</p>
               <ol class="numbering-list" id="numbering-list"></ol>
               <p class="muted" id="numbering-none" hidden>No channels yet. <a href="#/guide/add">Add one</a>.</p>
