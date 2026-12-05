@@ -1,25 +1,66 @@
-# PrimeTime TV
+<p align="center">
+  <img src="docs/images/logo.svg" alt="PrimeTime TV logo" width="120">
+</p>
 
-**Turn your Jellyfin library into live TV.**
+<h1 align="center">PrimeTime TV</h1>
 
-🌐 **Website: [primetimetv.media](https://primetimetv.media)**
+<p align="center">
+  <strong>Live TV, programmed from your own Jellyfin library.</strong>
+</p>
 
-PrimeTime TV is a self-hosted companion to [Jellyfin](https://jellyfin.org). It builds 24/7 channels
-from your movies and shows and plays them on a schedule, with a TV guide, so you can tune in to
-whatever is on instead of picking something to watch. Watch in a web browser, or on Apple TV, iPhone
-and iPad with the PrimeTime TV apps.
+<p align="center">
+  <a href="https://primetimetv.media"><img alt="Website" src="https://img.shields.io/badge/website-primetimetv.media-00DCC8"></a>
+  <a href="https://github.com/pusta/primetime_tv/releases"><img alt="Latest release" src="https://img.shields.io/github/v/tag/pusta/primetime_tv?label=release&sort=semver&color=A1F526"></a>
+  <a href="#works-with"><img alt="Jellyfin 10.10 and newer" src="https://img.shields.io/badge/Jellyfin-10.10%2B-AA5CC3?logo=jellyfin&logoColor=white"></a>
+  <a href="#quick-start"><img alt="Docker for amd64 and arm64" src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-lightgrey"></a>
+</p>
 
-- **Channels in a click:** suggestions from your own library (genres, decades, collections,
-  directors and stars, networks, marathons), or build your own.
-- **A real TV guide:** a week ahead, with programs that start on time and pick up where the
-  broadcast is when you tune in.
-- **Jellyfin does the video work:** PrimeTime TV needs no GPU or FFmpeg.
-- **Secure by default:** a setup code for the first sign-in, optional two-factor sign-in, and
-  HTTPS behind a reverse proxy.
-- **One small container,** for `amd64` and `arm64`, with everything kept in SQLite.
+<p align="center">
+  <img src="docs/images/banner.jpg" alt="The PrimeTime TV guide on Apple TV, iPad and iPhone" width="900">
+</p>
+
+You own hundreds of movies and shows. So why does movie night start with twenty minutes of
+scrolling, and end with something you've already seen?
+
+PrimeTime TV does what television always did: it decides what's on. Point it at your
+[Jellyfin](https://jellyfin.org) server and it turns your library into channels, like a film noir
+channel, a comedy channel, or a Sherlock Holmes marathon that runs all night, and lays them out in a
+real program guide. Turn it on, flip around, and stop on whatever catches your eye. It's already
+playing.
+
+It runs on your own server, right next to Jellyfin. Watch in a web browser, or from the couch with the
+PrimeTime TV apps for Apple TV, iPhone and iPad.
+
+## What you get
+
+**Channels without the busywork.** PrimeTime TV reads your library and suggests channels by genre,
+decade, collection, director, actor and network. Add the ones you like and they're on the air. Want
+something specific? Build a channel by hand, or give it a few favorites and let it find more like them.
+
+**A guide that feels like TV.** A week of listings on every channel. Tune in late and you join the
+show in progress, the way broadcast works. Missed the opening? Start it over, then jump back to live.
+
+**Made for the couch.** The Apple TV app signs in with a QR code, so nobody has to type a password with
+a remote.
+
+**Easy on your hardware.** Jellyfin handles the video, so there's no GPU, no FFmpeg and no transcoding
+setup on this side. It's one small Docker container, for 64-bit Intel, AMD and ARM machines.
+
+**Private by design.** It runs on your hardware and talks only to your Jellyfin server. No sign-up, no
+cloud service, no tracking. A one-time setup code and optional two-factor sign-in keep it locked down.
+
+## Works with
+
+| | Supported |
+| --- | --- |
+| **Jellyfin** | 10.10 and newer, including the latest releases. Movie, show and mixed libraries. |
+| **Server** | Docker with Compose on Linux, macOS or Windows (Docker Desktop, OrbStack or Docker Engine), on `amd64` or `arm64`. |
+| **Watch on** | Any modern web browser, plus the PrimeTime TV apps for Apple TV, iPhone and iPad. |
 
 ## Contents
 
+- [Works with](#works-with)
 - [Quick start](#quick-start)
 - [First-time setup](#first-time-setup)
 - [Using PrimeTime TV](#using-primetime-tv)
