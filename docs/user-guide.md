@@ -98,7 +98,7 @@ means viewers only need to reach PrimeTime TV. It uses that machine's network ba
 *Settings → Streams* shows what's playing right now: the channel and program, who's watching and on
 what (a browser or a linked app, and its network address), whether Jellyfin is transcoding it or just
 repackaging it (hover over **Transcoding** to see why), the video format, and how much has been sent.
-A stream is **Paused** when its player hasn't asked for video for 30 seconds; after 5 minutes it's
+A stream is **Paused** when no video has been sent to its player for 30 seconds; after 5 minutes it's
 let go. **Stop** ends a stream, and the viewer's player says it was stopped instead of tuning in again.
 
 Below that are the last 10 streams that finished, with how long they ran and how they ended. Each

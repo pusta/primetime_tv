@@ -181,7 +181,7 @@ accepts a stop with no token for now, but a later release will answer it with `4
 **When a stream ends by itself:** its URLs return `404`, and video that is still downloading is cut off. That
 happens when:
 
-- nothing has asked for it for 5 minutes, such as during a long pause;
+- no video has been sent for 5 minutes, such as during a long pause;
 - it runs well past its program: one program length after the program's `end`, and at least an hour;
 - its app is unlinked or signs out, or the admin changes the password (which also unlinks every app).
 
