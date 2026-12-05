@@ -167,7 +167,10 @@ public static partial class PlaybackEndpoints
             ? Results.Json(new { error = "stopped_by_admin" }, statusCode: StatusCodes.Status410Gone)
             : Results.NotFound();
 
-    /// <summary>Copies the video to the viewer, adding up how much was sent for Settings -> Streams.</summary>
+    /// <summary>
+    /// Copies the video to the viewer, adding up how much was sent for Settings -> Streams. Video still being sent
+    /// counts as use: a player reading the file over one long request makes no new requests for minutes at a time.
+    /// </summary>
     private static async Task CopyCountingAsync(
         HttpResponseMessage upstream, Stream destination, PlaybackSession session, CancellationToken ct)
     {
@@ -180,6 +183,7 @@ public static partial class PlaybackEndpoints
             {
                 await destination.WriteAsync(buffer.AsMemory(0, read), ct);
                 session.Sent(read);
+                session.Touch();
             }
         }
         finally
