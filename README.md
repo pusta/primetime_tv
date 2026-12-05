@@ -159,6 +159,7 @@ Everything else (admin account, Jellyfin connection) is set in the web UI and st
 | [Security](docs/security.md) | Two-factor sign-in, recovering a locked account, how credentials are stored |
 | [App API](docs/app-api.md) | The API the Apple TV, iPhone and iPad apps use |
 | [Developing PrimeTime TV](docs/development.md) | Building from source, running without Docker, project layout, publishing images |
+| [Privacy policy](PRIVACY.md) | What the Apple TV, iPhone and iPad apps send, and to whom |
 
 ## License
 
