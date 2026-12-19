@@ -12,7 +12,7 @@ public sealed record DeviceStartRequest(string? DeviceName, string? Platform);
 
 public sealed record DeviceTokenRequest(string? DeviceCode);
 
-public sealed record AppPlayRequest(string? Player, int? AudioStreamIndex);
+public sealed record AppPlayRequest(string? Player, int? AudioStreamIndex, long? ProgramStart = null);
 
 /// <summary>
 /// The stable API for the native apps; see docs/app-api.md. App tokens can watch but never
@@ -201,6 +201,11 @@ public static class AppApiEndpoints
                 return Results.BadRequest(new { error = player is null ? "invalid_player" : "invalid_audio" });
             }
 
+            if (body?.ProgramStart <= 0)
+            {
+                return Results.BadRequest(new { error = "invalid_program" });
+            }
+
             try
             {
                 var platform = http.User.FindFirstValue(AppTokenHandler.PlatformClaim);
@@ -208,8 +213,9 @@ public static class AppApiEndpoints
                     http.User.Identity?.Name ?? "",
                     platform is null ? "PrimeTime TV app" : $"PrimeTime TV app on {platform}",
                     http.Connection.RemoteIpAddress?.ToString());
-                var (channel, start) = await playback.StartAsync(
-                    id, player.Value, body?.AudioStreamIndex, viewer, StreamOwner.From(http.User)!, ct);
+                var (channel, start, refusal) = await playback.StartAsync(
+                    id, player.Value, body?.AudioStreamIndex, body?.ProgramStart, viewer,
+                    StreamOwner.From(http.User)!, ct);
                 if (channel is null)
                 {
                     return Results.NotFound(new { error = "not_found" });
@@ -217,7 +223,12 @@ public static class AppApiEndpoints
 
                 if (start is null)
                 {
-                    return Results.Conflict(new { error = "nothing_on_air" });
+                    return refusal switch
+                    {
+                        PlayRefusal.ProgramNotFound => Results.NotFound(new { error = "program_not_found" }),
+                        PlayRefusal.InvalidProgram => Results.BadRequest(new { error = "invalid_program" }),
+                        _ => Results.Conflict(new { error = "nothing_on_air" }),
+                    };
                 }
 
                 var stream = $"{Prefix}/play/{start.Session.Id}";

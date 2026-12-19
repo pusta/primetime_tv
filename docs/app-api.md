@@ -128,6 +128,15 @@ an item the index doesn't have or one with no poster, and `502` when Jellyfin ca
 Add `"audioStreamIndex"` to choose the audio for a `native` stream, which carries only one. Use an
 `index` from `audioTracks`.
 
+Add `"programStart"` to play an earlier program on the channel instead of what's on now, so a viewer who
+started over can keep watching from the start of each program. It's the exact `start` (Unix seconds) of a
+program from the guide, and the program must have started within the last 24 hours. Without it, `play`
+starts what's on now.
+
+```json
+{ "player": "auto", "programStart": 1794169440 }
+```
+
 ```json
 {
   "playId": "...",
@@ -151,7 +160,10 @@ Add `"audioStreamIndex"` to choose the audio for a `native` stream, which carrie
 `audioTracks` lists every audio stream in the file; Jellyfin transcodes one the player can't decode,
 such as TrueHD or DTS, to E-AC-3.
 
-`409 nothing_on_air` means nothing is scheduled right now. `502 jellyfin_error` includes a `message`.
+`409 nothing_on_air` means nothing is scheduled right now (only without `programStart`).
+`404 program_not_found` means no program on the channel starts at `programStart`. `400 invalid_program`
+means `programStart` is in the future, more than 24 hours ago, or not a positive number.
+`502 jellyfin_error` includes a `message`.
 `400 invalid_player` means the server doesn't know that player. A server from before `"auto"` answers
 that way, so an app can fall back to `"mpv"`.
 
@@ -166,10 +178,17 @@ Which URL to use:
   for `mpv` streams, and null otherwise. Try this first with mpv and fall back to `hlsUrl`.
 
 **Join live:** start at `offsetSeconds` (with mpv, `--start=<offset>`; with `AVPlayer`, seek there once the item is ready). Compute the offset again from
-`now` if there's a delay before playback begins.
+`now` if there's a delay before playback begins. For a program asked for with `programStart`,
+`offsetSeconds` is still `now - program.start`, so it can be longer than the program itself; start those
+at `0` instead.
 
 **Start from Beginning:** seek to `0`. **Back to Live:** seek to `now - program.start`, adjusted for the
 time since you tuned in.
+
+**Keep watching:** when a program the viewer started over ends, call `play` with `programStart` set to the
+finished program's `end`. Programs on a channel are back to back, so that's the next program's `start`.
+Start that stream at `0` too. Check that `program.start` in the response is the one you asked for: a
+server from before `programStart` ignores it and plays what's on now, so join live instead.
 
 **Next program:** when the program's `end` passes, stop and call `play` again. Each program has its own
 `playId`, so don't reuse an old one.
@@ -182,7 +201,9 @@ accepts a stop with no token for now, but a later release will answer it with `4
 happens when:
 
 - no video has been sent for 5 minutes, such as during a long pause;
-- it runs well past its program: one program length after the program's `end`, and at least an hour;
+- it runs well past its program: one program length after the program's `end`, and at least an hour. For
+  a stream started with `programStart`, that counts from the later of the program's `end` and when the
+  stream started plus the program's length;
 - its app is unlinked or signs out, or the admin changes the password (which also unlinks every app).
 
 After a pause or time-shift, call `play` again to join what's on now. If `play` then answers `401`, the
