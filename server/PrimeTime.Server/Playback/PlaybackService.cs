@@ -203,6 +203,22 @@ public sealed record PlayStart(
     JellyfinMediaSource Source,
     int? AudioStreamIndex);
 
+/// <summary>Why an app's stream didn't start, when the channel exists.</summary>
+public enum PlayRefusal
+{
+    /// <summary>It started.</summary>
+    None,
+
+    /// <summary>Nothing is on air now (no program was asked for).</summary>
+    NothingOnAir,
+
+    /// <summary>No program on the channel starts at the time asked for.</summary>
+    ProgramNotFound,
+
+    /// <summary>The program asked for hasn't started yet, or started too long ago.</summary>
+    InvalidProgram,
+}
+
 /// <summary>Asks Jellyfin to stream what's on air. Jellyfin does any transcoding; PrimeTime only passes it on.</summary>
 public sealed partial class PlaybackService(
     JellyfinClient client,
@@ -216,40 +232,69 @@ public sealed partial class PlaybackService(
 {
     private const int CastShown = 8;
 
+    /// <summary>How far back an app can ask to watch a program from its start.</summary>
+    public const long ProgramStartMaxAgeSeconds = 24 * 3600;
+
     /// <summary>Starts a stream for the website. See the other overload.</summary>
-    public Task<(Channel? Channel, PlayStart? Start)> StartAsync(
-        long channelId, StreamProfile profile, StreamViewer viewer, StreamOwner owner, CancellationToken ct) =>
-        StartAsync(channelId, profile, null, null, viewer, owner, ct);
+    public async Task<(Channel? Channel, PlayStart? Start)> StartAsync(
+        long channelId, StreamProfile profile, StreamViewer viewer, StreamOwner owner, CancellationToken ct)
+    {
+        var (channel, start, _) = await StartAsync(channelId, profile, null, null, null, viewer, owner, ct);
+        return (channel, start);
+    }
 
     /// <summary>
     /// Starts a stream for an app. With Auto, HDR and Dolby Vision programs in HEVC go to Apple's player,
     /// which shows them as intended, and everything else to mpv. <paramref name="audioStreamIndex"/> picks the
-    /// audio for an HLS stream, which carries only one.
+    /// audio for an HLS stream, which carries only one. With <paramref name="programStart"/>, it plays the
+    /// program that starts then instead of what's on now, so a viewer who started over can keep watching
+    /// from the start of each program: it must have started, within <see cref="ProgramStartMaxAgeSeconds"/>.
     /// </summary>
-    public Task<(Channel? Channel, PlayStart? Start)> StartAsync(
-        long channelId, AppPlayer player, int? audioStreamIndex, StreamViewer viewer, StreamOwner owner,
-        CancellationToken ct) =>
+    public Task<(Channel? Channel, PlayStart? Start, PlayRefusal Refusal)> StartAsync(
+        long channelId, AppPlayer player, int? audioStreamIndex, long? programStart, StreamViewer viewer,
+        StreamOwner owner, CancellationToken ct) =>
         StartAsync(channelId, player == AppPlayer.Native ? StreamProfile.Native : StreamProfile.Mpv,
-            player, audioStreamIndex, viewer, owner, ct);
+            player, audioStreamIndex, programStart, viewer, owner, ct);
 
-    /// <summary>Returns null if the channel doesn't exist, or a null program if nothing is on air.</summary>
-    private async Task<(Channel? Channel, PlayStart? Start)> StartAsync(
-        long channelId, StreamProfile profile, AppPlayer? player, int? audioStreamIndex, StreamViewer viewer,
-        StreamOwner owner, CancellationToken ct)
+    /// <summary>
+    /// Returns a null channel if the channel doesn't exist, or a null start and the reason if there's nothing
+    /// to play.
+    /// </summary>
+    private async Task<(Channel? Channel, PlayStart? Start, PlayRefusal Refusal)> StartAsync(
+        long channelId, StreamProfile profile, AppPlayer? player, int? audioStreamIndex, long? programStart,
+        StreamViewer viewer, StreamOwner owner, CancellationToken ct)
     {
         await SweepAsync(ct);
 
         var channel = channels.Get(channelId);
         if (channel is null)
         {
-            return (null, null);
+            return (null, null, PlayRefusal.None);
         }
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var program = schedule.OnAir(channelId, now);
-        if (program is null)
+        ScheduleEntry? program;
+        if (programStart is { } asked)
         {
-            return (channel, null);
+            // Only programs that have started, and not long ago: this is for catching up, not on-demand viewing.
+            if (asked <= 0 || asked > now || asked < now - ProgramStartMaxAgeSeconds)
+            {
+                return (channel, null, PlayRefusal.InvalidProgram);
+            }
+
+            program = schedule.At(channelId, asked);
+            if (program is null)
+            {
+                return (channel, null, PlayRefusal.ProgramNotFound);
+            }
+        }
+        else
+        {
+            program = schedule.OnAir(channelId, now);
+            if (program is null)
+            {
+                return (channel, null, PlayRefusal.NothingOnAir);
+            }
         }
 
         var connection = connections.Get() ?? throw new JellyfinException("No Jellyfin server is connected.");
@@ -310,7 +355,7 @@ public sealed partial class PlaybackService(
             StartedTs = now,
             Viewer = viewer with { Name = viewerName },
             Owner = owner,
-            ExpiresTs = program.EndTs + PlaybackSessions.LifetimeAfter(program.EndTs - program.StartTs),
+            ExpiresTs = ExpiresAt(program, programStart is not null, now),
             Video = video,
             Delivery = delivery,
             TranscodeReasons = reasons,
@@ -318,7 +363,19 @@ public sealed partial class PlaybackService(
         sessions.Add(session);
         return (channel, new PlayStart(
             session, channel, program, now, player, source,
-            audioStreamIndex ?? AudioIndexIn(query) ?? source.DefaultAudioStreamIndex));
+            audioStreamIndex ?? AudioIndexIn(query) ?? source.DefaultAudioStreamIndex), PlayRefusal.None);
+    }
+
+    /// <summary>
+    /// When a stream stops working however much it's used. A live tune counts from the program's scheduled end.
+    /// A program watched from its start counts from when it would finish if played through from now, if that's
+    /// later, so a program that already ended still gets its whole length.
+    /// </summary>
+    private static long ExpiresAt(ScheduleEntry program, bool fromStart, long now)
+    {
+        var length = program.EndTs - program.StartTs;
+        var watchedEnd = fromStart ? Math.Max(program.EndTs, now + length) : program.EndTs;
+        return watchedEnd + PlaybackSessions.LifetimeAfter(length);
     }
 
     /// <summary>The audio stream Jellyfin chose, from the stream URL it made.</summary>
